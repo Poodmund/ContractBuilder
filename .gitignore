@@ -1,0 +1,26 @@
+# Build output
+bin/
+obj/
+
+# Visual Studio / VS Code / Rider
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Your local KSP path (see ContractBuilder.user.props.example)
+ContractBuilder.user.props
+
+# KSP, Unity, Harmony
+*Assembly-CSharp*.dll
+UnityEngine*.dll
+0Harmony.dll
+GameData/ContractBuilder/Plugins/
+GameData/ContractBuilder/Contracts/
+ExportedContracts/
+
+# OS clutter
+Thumbs.db
+desktop.ini
+.DS_Store

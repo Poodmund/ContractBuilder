@@ -1,0 +1,2107 @@
+MISSION
+{
+	id = 3c171d24-4743-4107-a52e-0125b598d971
+	expansionVersion = 1.12.1
+	title = RemoteTech - Mun Relay Satellite
+	briefing = Launch a new satellite with a dish that can reach Kerbin into orbit of the Mun, connected to the KSC, all with one vessel (All Of). Offered once the Mun has been orbited and while the network's active range doesn't reach the Mun (an inverted requirement; needs RemoteTech). This is an example contract built in the Contract Builder; open it to see how it is put together, and save it to get your own copy (under My Contracts).
+	author = Contract Builder
+	modsBriefing = 
+	hardIcon = False
+	difficulty = Intermediate
+	isBriefingSet = True
+	seed = 1729242598
+	flag = Squad/Flags/default
+	bannerMenu = default.png
+	bannerSuccess = default.png
+	bannerFail = default.png
+	isScoreEnabled = False
+	maxScore = 0
+	steamPublishedFileId = 0
+	historyId = bb70c412-3a09-457d-a6ed-f9946ebd8bc1
+	activeNodeID = fd227cb8-4ede-469b-a136-949ee8a569da
+	currentScore = 0
+	exportName = 
+	missionNameAtLastExport = 
+	isStarted = False
+	isEnded = False
+	isSuccesful = False
+	briefingNodeActive = False
+	cameraLockMode = Flight
+	cameraLockOptions = Unlock
+	SITUATION
+	{
+		startType = SpaceCenter
+		startVessel = 0
+		autoGenerateCrew = False
+		startUT = 0
+		resourceSeed = 1502536482
+		rocMissionSeed = 1502536482
+		showBriefing = False
+		instructorName = Instructor_Gene
+		vintageSuit = False
+		ROSTER
+		{
+			KERBAL
+			{
+				name = Jebediah Kerman
+				gender = Male
+				type = Crew
+				trait = Pilot
+				brave = 0.5
+				dumb = 0.5
+				badS = True
+				veteran = True
+				tour = False
+				state = Available
+				inactive = False
+				inactiveTimeEnd = 0
+				gExperienced = 0
+				outDueToG = False
+				ToD = 0
+				idx = -1
+				extraXP = 0
+				hasHelmetOn = False
+				hasNeckRingOn = False
+				hasVisorDown = False
+				lightR = 1
+				lightG = 0.5176
+				lightB = 0
+				completedFirstEVA = False
+				suit = Default
+				hero = True
+				INVENTORY
+				{
+					inventory = evaChute,evaJetpack
+					STOREDPARTS
+					{
+						STOREDPART
+						{
+							slotIndex = 0
+							partName = evaChute
+							quantity = 1
+							stackCapacity = 1
+							variantName = 
+							PART
+							{
+								name = evaChute
+								cid = 4294881030
+								uid = 0
+								mid = 0
+								persistentId = 0
+								launchID = 0
+								parent = 0
+								position = 0,0,0
+								rotation = 0,0,0,0
+								mirror = 1,1,1
+								symMethod = Radial
+								istg = 0
+								resPri = 0
+								dstg = 0
+								sqor = -1
+								sepI = 0
+								sidx = -1
+								attm = 0
+								sameVesselCollision = False
+								srfN = None, -1
+								mass = 0.00400000019
+								shielded = False
+								temp = -1
+								tempExt = 0
+								tempExtUnexp = 0
+								staticPressureAtm = 0
+								expt = 0.5
+								state = 0
+								PreFailState = 0
+								attached = True
+								autostrutMode = Off
+								rigidAttachment = False
+								flag = 
+								rTrf = evaChute
+								modCost = 0
+								modMass = 0
+								moduleVariantName = 
+								moduleCargoStackableQuantity = 1
+								EVENTS
+								{
+								}
+								ACTIONS
+								{
+									ToggleSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+									SetSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+									RemoveSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+								}
+								PARTDATA
+								{
+								}
+								MODULE
+								{
+									name = ModuleCargoPart
+									isEnabled = True
+									beingAttached = False
+									beingSettled = False
+									reinitResourcesOnStoreInVessel = False
+									stagingEnabled = True
+									EVENTS
+									{
+									}
+									ACTIONS
+									{
+									}
+									UPGRADESAPPLIED
+									{
+									}
+								}
+							}
+						}
+						STOREDPART
+						{
+							slotIndex = 1
+							partName = evaJetpack
+							quantity = 1
+							stackCapacity = 1
+							variantName = 
+							PART
+							{
+								name = evaJetpack
+								cid = 4294881124
+								uid = 0
+								mid = 0
+								persistentId = 0
+								launchID = 0
+								parent = 0
+								position = 0,0,0
+								rotation = 0,0,0,0
+								mirror = 1,1,1
+								symMethod = Radial
+								istg = 0
+								resPri = 2
+								dstg = 0
+								sqor = -1
+								sepI = 0
+								sidx = -1
+								attm = 0
+								sameVesselCollision = False
+								srfN = None, -1
+								mass = 0.0199999996
+								shielded = False
+								temp = -1
+								tempExt = 0
+								tempExtUnexp = 0
+								staticPressureAtm = 0
+								expt = 0.5
+								state = 0
+								PreFailState = 0
+								attached = True
+								autostrutMode = Off
+								rigidAttachment = False
+								flag = 
+								rTrf = evaJetpack
+								modCost = 0
+								modMass = 0
+								moduleVariantName = 
+								moduleCargoStackableQuantity = 1
+								EVENTS
+								{
+								}
+								ACTIONS
+								{
+									ToggleSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+									SetSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+									RemoveSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+								}
+								PARTDATA
+								{
+								}
+								MODULE
+								{
+									name = ModuleCargoPart
+									isEnabled = True
+									beingAttached = False
+									beingSettled = False
+									reinitResourcesOnStoreInVessel = True
+									stagingEnabled = True
+									EVENTS
+									{
+									}
+									ACTIONS
+									{
+									}
+									UPGRADESAPPLIED
+									{
+									}
+								}
+								RESOURCE
+								{
+									name = EVA Propellant
+									amount = 5
+									maxAmount = 5
+									flowState = True
+									isTweakable = False
+									hideFlow = False
+									isVisible = True
+									flowMode = Both
+								}
+							}
+						}
+					}
+				}
+				CAREER_LOG
+				{
+					flight = 0
+					0 = Training5,Kerbin
+				}
+				FLIGHT_LOG
+				{
+					flight = 0
+				}
+			}
+			KERBAL
+			{
+				name = Bill Kerman
+				gender = Male
+				type = Crew
+				trait = Engineer
+				brave = 0.5
+				dumb = 0.800000012
+				badS = False
+				veteran = True
+				tour = False
+				state = Available
+				inactive = False
+				inactiveTimeEnd = 0
+				gExperienced = 0
+				outDueToG = False
+				ToD = 0
+				idx = -1
+				extraXP = 0
+				hasHelmetOn = False
+				hasNeckRingOn = False
+				hasVisorDown = False
+				lightR = 1
+				lightG = 0.5176
+				lightB = 0
+				completedFirstEVA = False
+				suit = Default
+				hero = True
+				INVENTORY
+				{
+					inventory = evaChute,evaJetpack
+					STOREDPARTS
+					{
+						STOREDPART
+						{
+							slotIndex = 0
+							partName = evaChute
+							quantity = 1
+							stackCapacity = 1
+							variantName = 
+							PART
+							{
+								name = evaChute
+								cid = 4294881030
+								uid = 0
+								mid = 0
+								persistentId = 0
+								launchID = 0
+								parent = 0
+								position = 0,0,0
+								rotation = 0,0,0,0
+								mirror = 1,1,1
+								symMethod = Radial
+								istg = 0
+								resPri = 0
+								dstg = 0
+								sqor = -1
+								sepI = 0
+								sidx = -1
+								attm = 0
+								sameVesselCollision = False
+								srfN = None, -1
+								mass = 0.00400000019
+								shielded = False
+								temp = -1
+								tempExt = 0
+								tempExtUnexp = 0
+								staticPressureAtm = 0
+								expt = 0.5
+								state = 0
+								PreFailState = 0
+								attached = True
+								autostrutMode = Off
+								rigidAttachment = False
+								flag = 
+								rTrf = evaChute
+								modCost = 0
+								modMass = 0
+								moduleVariantName = 
+								moduleCargoStackableQuantity = 1
+								EVENTS
+								{
+								}
+								ACTIONS
+								{
+									ToggleSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+									SetSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+									RemoveSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+								}
+								PARTDATA
+								{
+								}
+								MODULE
+								{
+									name = ModuleCargoPart
+									isEnabled = True
+									beingAttached = False
+									beingSettled = False
+									reinitResourcesOnStoreInVessel = False
+									stagingEnabled = True
+									EVENTS
+									{
+									}
+									ACTIONS
+									{
+									}
+									UPGRADESAPPLIED
+									{
+									}
+								}
+							}
+						}
+						STOREDPART
+						{
+							slotIndex = 1
+							partName = evaJetpack
+							quantity = 1
+							stackCapacity = 1
+							variantName = 
+							PART
+							{
+								name = evaJetpack
+								cid = 4294881124
+								uid = 0
+								mid = 0
+								persistentId = 0
+								launchID = 0
+								parent = 0
+								position = 0,0,0
+								rotation = 0,0,0,0
+								mirror = 1,1,1
+								symMethod = Radial
+								istg = 0
+								resPri = 2
+								dstg = 0
+								sqor = -1
+								sepI = 0
+								sidx = -1
+								attm = 0
+								sameVesselCollision = False
+								srfN = None, -1
+								mass = 0.0199999996
+								shielded = False
+								temp = -1
+								tempExt = 0
+								tempExtUnexp = 0
+								staticPressureAtm = 0
+								expt = 0.5
+								state = 0
+								PreFailState = 0
+								attached = True
+								autostrutMode = Off
+								rigidAttachment = False
+								flag = 
+								rTrf = evaJetpack
+								modCost = 0
+								modMass = 0
+								moduleVariantName = 
+								moduleCargoStackableQuantity = 1
+								EVENTS
+								{
+								}
+								ACTIONS
+								{
+									ToggleSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+									SetSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+									RemoveSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+								}
+								PARTDATA
+								{
+								}
+								MODULE
+								{
+									name = ModuleCargoPart
+									isEnabled = True
+									beingAttached = False
+									beingSettled = False
+									reinitResourcesOnStoreInVessel = True
+									stagingEnabled = True
+									EVENTS
+									{
+									}
+									ACTIONS
+									{
+									}
+									UPGRADESAPPLIED
+									{
+									}
+								}
+								RESOURCE
+								{
+									name = EVA Propellant
+									amount = 5
+									maxAmount = 5
+									flowState = True
+									isTweakable = False
+									hideFlow = False
+									isVisible = True
+									flowMode = Both
+								}
+							}
+						}
+					}
+				}
+				CAREER_LOG
+				{
+					flight = 0
+					0 = Training5,Kerbin
+				}
+				FLIGHT_LOG
+				{
+					flight = 0
+				}
+			}
+			KERBAL
+			{
+				name = Bob Kerman
+				gender = Male
+				type = Crew
+				trait = Scientist
+				brave = 0.300000012
+				dumb = 0.100000001
+				badS = False
+				veteran = True
+				tour = False
+				state = Available
+				inactive = False
+				inactiveTimeEnd = 0
+				gExperienced = 0
+				outDueToG = False
+				ToD = 0
+				idx = -1
+				extraXP = 0
+				hasHelmetOn = False
+				hasNeckRingOn = False
+				hasVisorDown = False
+				lightR = 1
+				lightG = 0.5176
+				lightB = 0
+				completedFirstEVA = False
+				suit = Default
+				hero = True
+				INVENTORY
+				{
+					inventory = evaChute,evaJetpack
+					STOREDPARTS
+					{
+						STOREDPART
+						{
+							slotIndex = 0
+							partName = evaChute
+							quantity = 1
+							stackCapacity = 1
+							variantName = 
+							PART
+							{
+								name = evaChute
+								cid = 4294881030
+								uid = 0
+								mid = 0
+								persistentId = 0
+								launchID = 0
+								parent = 0
+								position = 0,0,0
+								rotation = 0,0,0,0
+								mirror = 1,1,1
+								symMethod = Radial
+								istg = 0
+								resPri = 0
+								dstg = 0
+								sqor = -1
+								sepI = 0
+								sidx = -1
+								attm = 0
+								sameVesselCollision = False
+								srfN = None, -1
+								mass = 0.00400000019
+								shielded = False
+								temp = -1
+								tempExt = 0
+								tempExtUnexp = 0
+								staticPressureAtm = 0
+								expt = 0.5
+								state = 0
+								PreFailState = 0
+								attached = True
+								autostrutMode = Off
+								rigidAttachment = False
+								flag = 
+								rTrf = evaChute
+								modCost = 0
+								modMass = 0
+								moduleVariantName = 
+								moduleCargoStackableQuantity = 1
+								EVENTS
+								{
+								}
+								ACTIONS
+								{
+									ToggleSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+									SetSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+									RemoveSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+								}
+								PARTDATA
+								{
+								}
+								MODULE
+								{
+									name = ModuleCargoPart
+									isEnabled = True
+									beingAttached = False
+									beingSettled = False
+									reinitResourcesOnStoreInVessel = False
+									stagingEnabled = True
+									EVENTS
+									{
+									}
+									ACTIONS
+									{
+									}
+									UPGRADESAPPLIED
+									{
+									}
+								}
+							}
+						}
+						STOREDPART
+						{
+							slotIndex = 1
+							partName = evaJetpack
+							quantity = 1
+							stackCapacity = 1
+							variantName = 
+							PART
+							{
+								name = evaJetpack
+								cid = 4294881124
+								uid = 0
+								mid = 0
+								persistentId = 0
+								launchID = 0
+								parent = 0
+								position = 0,0,0
+								rotation = 0,0,0,0
+								mirror = 1,1,1
+								symMethod = Radial
+								istg = 0
+								resPri = 2
+								dstg = 0
+								sqor = -1
+								sepI = 0
+								sidx = -1
+								attm = 0
+								sameVesselCollision = False
+								srfN = None, -1
+								mass = 0.0199999996
+								shielded = False
+								temp = -1
+								tempExt = 0
+								tempExtUnexp = 0
+								staticPressureAtm = 0
+								expt = 0.5
+								state = 0
+								PreFailState = 0
+								attached = True
+								autostrutMode = Off
+								rigidAttachment = False
+								flag = 
+								rTrf = evaJetpack
+								modCost = 0
+								modMass = 0
+								moduleVariantName = 
+								moduleCargoStackableQuantity = 1
+								EVENTS
+								{
+								}
+								ACTIONS
+								{
+									ToggleSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+									SetSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+									RemoveSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+								}
+								PARTDATA
+								{
+								}
+								MODULE
+								{
+									name = ModuleCargoPart
+									isEnabled = True
+									beingAttached = False
+									beingSettled = False
+									reinitResourcesOnStoreInVessel = True
+									stagingEnabled = True
+									EVENTS
+									{
+									}
+									ACTIONS
+									{
+									}
+									UPGRADESAPPLIED
+									{
+									}
+								}
+								RESOURCE
+								{
+									name = EVA Propellant
+									amount = 5
+									maxAmount = 5
+									flowState = True
+									isTweakable = False
+									hideFlow = False
+									isVisible = True
+									flowMode = Both
+								}
+							}
+						}
+					}
+				}
+				CAREER_LOG
+				{
+					flight = 0
+					0 = Training5,Kerbin
+				}
+				FLIGHT_LOG
+				{
+					flight = 0
+				}
+			}
+			KERBAL
+			{
+				name = Valentina Kerman
+				gender = Female
+				type = Crew
+				trait = Pilot
+				brave = 0.550000012
+				dumb = 0.400000006
+				badS = True
+				veteran = True
+				tour = False
+				state = Available
+				inactive = False
+				inactiveTimeEnd = 0
+				gExperienced = 0
+				outDueToG = False
+				ToD = 0
+				idx = -1
+				extraXP = 0
+				hasHelmetOn = False
+				hasNeckRingOn = False
+				hasVisorDown = False
+				lightR = 1
+				lightG = 0.5176
+				lightB = 0
+				completedFirstEVA = False
+				suit = Default
+				hero = True
+				INVENTORY
+				{
+					inventory = evaChute,evaJetpack
+					STOREDPARTS
+					{
+						STOREDPART
+						{
+							slotIndex = 0
+							partName = evaChute
+							quantity = 1
+							stackCapacity = 1
+							variantName = 
+							PART
+							{
+								name = evaChute
+								cid = 4294881030
+								uid = 0
+								mid = 0
+								persistentId = 0
+								launchID = 0
+								parent = 0
+								position = 0,0,0
+								rotation = 0,0,0,0
+								mirror = 1,1,1
+								symMethod = Radial
+								istg = 0
+								resPri = 0
+								dstg = 0
+								sqor = -1
+								sepI = 0
+								sidx = -1
+								attm = 0
+								sameVesselCollision = False
+								srfN = None, -1
+								mass = 0.00400000019
+								shielded = False
+								temp = -1
+								tempExt = 0
+								tempExtUnexp = 0
+								staticPressureAtm = 0
+								expt = 0.5
+								state = 0
+								PreFailState = 0
+								attached = True
+								autostrutMode = Off
+								rigidAttachment = False
+								flag = 
+								rTrf = evaChute
+								modCost = 0
+								modMass = 0
+								moduleVariantName = 
+								moduleCargoStackableQuantity = 1
+								EVENTS
+								{
+								}
+								ACTIONS
+								{
+									ToggleSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+									SetSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+									RemoveSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+								}
+								PARTDATA
+								{
+								}
+								MODULE
+								{
+									name = ModuleCargoPart
+									isEnabled = True
+									beingAttached = False
+									beingSettled = False
+									reinitResourcesOnStoreInVessel = False
+									stagingEnabled = True
+									EVENTS
+									{
+									}
+									ACTIONS
+									{
+									}
+									UPGRADESAPPLIED
+									{
+									}
+								}
+							}
+						}
+						STOREDPART
+						{
+							slotIndex = 1
+							partName = evaJetpack
+							quantity = 1
+							stackCapacity = 1
+							variantName = 
+							PART
+							{
+								name = evaJetpack
+								cid = 4294881124
+								uid = 0
+								mid = 0
+								persistentId = 0
+								launchID = 0
+								parent = 0
+								position = 0,0,0
+								rotation = 0,0,0,0
+								mirror = 1,1,1
+								symMethod = Radial
+								istg = 0
+								resPri = 2
+								dstg = 0
+								sqor = -1
+								sepI = 0
+								sidx = -1
+								attm = 0
+								sameVesselCollision = False
+								srfN = None, -1
+								mass = 0.0199999996
+								shielded = False
+								temp = -1
+								tempExt = 0
+								tempExtUnexp = 0
+								staticPressureAtm = 0
+								expt = 0.5
+								state = 0
+								PreFailState = 0
+								attached = True
+								autostrutMode = Off
+								rigidAttachment = False
+								flag = 
+								rTrf = evaJetpack
+								modCost = 0
+								modMass = 0
+								moduleVariantName = 
+								moduleCargoStackableQuantity = 1
+								EVENTS
+								{
+								}
+								ACTIONS
+								{
+									ToggleSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+									SetSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+									RemoveSameVesselInteraction
+									{
+										actionGroup = None
+										wasActiveBeforePartWasAdjusted = False
+									}
+								}
+								PARTDATA
+								{
+								}
+								MODULE
+								{
+									name = ModuleCargoPart
+									isEnabled = True
+									beingAttached = False
+									beingSettled = False
+									reinitResourcesOnStoreInVessel = True
+									stagingEnabled = True
+									EVENTS
+									{
+									}
+									ACTIONS
+									{
+									}
+									UPGRADESAPPLIED
+									{
+									}
+								}
+								RESOURCE
+								{
+									name = EVA Propellant
+									amount = 5
+									maxAmount = 5
+									flowState = True
+									isTweakable = False
+									hideFlow = False
+									isVisible = True
+									flowMode = Both
+								}
+							}
+						}
+					}
+				}
+				CAREER_LOG
+				{
+					flight = 0
+					0 = Training5,Kerbin
+				}
+				FLIGHT_LOG
+				{
+					flight = 0
+				}
+			}
+		}
+		PARAMETERS
+		{
+			preset = Normal
+			FLIGHT
+			{
+				CanQuickSave = True
+				CanQuickLoad = True
+				CanAutoSave = True
+				CanUseMap = True
+				CanSwitchVesselsNear = True
+				CanSwitchVesselsFar = True
+				CanTimeWarpHigh = True
+				CanTimeWarpLow = True
+				CanEVA = True
+				CanIVA = True
+				CanBoard = True
+				CanRestart = True
+				CanLeaveToEditor = True
+				CanLeaveToTrackingStation = True
+				CanLeaveToSpaceCenter = True
+				CanLeaveToMainMenu = True
+			}
+			EDITOR
+			{
+				CanSave = True
+				CanLoad = True
+				CanStartNew = True
+				CanLaunch = True
+				CanLeaveToSpaceCenter = True
+				CanLeaveToMainMenu = False
+				startUpMode = 0
+				craftFileToLoad = 
+			}
+			TRACKINGSTATION
+			{
+				CanFlyVessel = True
+				CanAbortVessel = True
+				CanLeaveToSpaceCenter = True
+				CanLeaveToMainMenu = False
+			}
+			SPACECENTER
+			{
+				CanGoInVAB = True
+				CanGoInSPH = True
+				CanGoInTrackingStation = True
+				CanLaunchAtPad = True
+				CanLaunchAtRunway = True
+				CanGoToAdmin = False
+				CanGoToAstronautC = True
+				CanGoToMissionControl = False
+				CanGoToRnD = False
+				CanSelectFlag = True
+				CanLeaveToMainMenu = True
+			}
+			DIFFICULTY
+			{
+				AutoHireCrews = False
+				MissingCrewsRespawn = True
+				RespawnTimer = 7200
+				BypassEntryPurchaseAfterResearch = True
+				AllowStockVessels = False
+				IndestructibleFacilities = False
+				ResourceAbundance = 1
+				ReentryHeatScale = 1
+				EnableCommNet = True
+				AllowOtherLaunchSites = False
+				persistKerbalInventories = False
+			}
+			CAREER
+			{
+				TechTreeUrl = GameData/Squad/Resources/TechTree.cfg
+				StartingFunds = 25000
+				StartingScience = 0
+				StartingReputation = 0
+				FundsGainMultiplier = 1
+				RepGainMultiplier = 1
+				ScienceGainMultiplier = 1
+				FundsLossMultiplier = 1
+				RepLossMultiplier = 1
+				RepLossDeclined = 1
+			}
+			StockContractParametersTemplate
+			{
+				ARMContract = True
+				BaseContract = True
+				CollectScience = True
+				CometSampleContract = True
+				DeployedScienceContract = True
+				ExplorationContract = True
+				PlantFlag = True
+				GrandTour = True
+				ISRUContract = True
+				OrbitalConstructionContract = True
+				PartTest = True
+				RecoverAsset = True
+				ROCScienceArmContract = True
+				ROCScienceRetrievalContract = True
+				RoverConstructionContract = True
+				SatelliteContract = True
+				SentinelContract = True
+				CometDetectionContract = True
+				StationContract = True
+				SurveyContract = True
+				TourismContract = True
+				VesselRepairContract = True
+			}
+			StockContractParametersTemplate
+			{
+				ARMContract = True
+				BaseContract = True
+				CollectScience = True
+				CometSampleContract = True
+				DeployedScienceContract = True
+				ExplorationContract = True
+				PlantFlag = True
+				GrandTour = True
+				ISRUContract = True
+				OrbitalConstructionContract = True
+				PartTest = True
+				RecoverAsset = True
+				ROCScienceArmContract = True
+				ROCScienceRetrievalContract = True
+				RoverConstructionContract = True
+				SatelliteContract = True
+				SentinelContract = True
+				CometDetectionContract = True
+				StationContract = True
+				SurveyContract = True
+				TourismContract = True
+				VesselRepairContract = True
+			}
+			StockContractParametersTemplate
+			{
+				ARMContract = True
+				BaseContract = True
+				CollectScience = True
+				CometSampleContract = True
+				DeployedScienceContract = True
+				ExplorationContract = True
+				PlantFlag = True
+				GrandTour = True
+				ISRUContract = True
+				OrbitalConstructionContract = True
+				PartTest = True
+				RecoverAsset = True
+				ROCScienceArmContract = True
+				ROCScienceRetrievalContract = True
+				RoverConstructionContract = True
+				SatelliteContract = True
+				SentinelContract = True
+				CometDetectionContract = True
+				StationContract = True
+				SurveyContract = True
+				TourismContract = True
+				VesselRepairContract = True
+			}
+			ContractGroupParameters
+			{
+				ContractBuilder = True
+			}
+			ContractGroupParameters
+			{
+				ContractBuilder = True
+			}
+			ContractGroupParameters
+			{
+				ContractBuilder = True
+			}
+			CommNetParams
+			{
+				requireSignalForControl = False
+				plasmaBlackout = False
+				rangeModifier = 1
+				DSNModifier = 1
+				occlusionMultiplierVac = 0.9
+				occlusionMultiplierAtm = 0.75
+				enableGroundStations = True
+			}
+			AdvancedParams
+			{
+				EnableKerbalExperience = True
+				ImmediateLevelUp = False
+				AllowNegativeCurrency = False
+				PressurePartLimits = False
+				GPartLimits = False
+				GKerbalLimits = False
+				KerbalGToleranceMult = 1
+				ResourceTransferObeyCrossfeed = False
+				ActionGroupsAlways = False
+				BuildingImpactDamageMult = 0.05
+				PartUpgradesInSandbox = False
+				PartUpgradesInCareer = True
+				PartUpgradesInMission = False
+				EnableFullSASInSandbox = False
+				EnableFullSASInMissions = False
+			}
+			MissionParamsGeneral
+			{
+				enableFunding = False
+				startingFunds = 100000
+				spacer = 
+				enableKerbalLevels = False
+				kerbalLevelPilot = 4
+				kerbalLevelScientist = 4
+				kerbalLevelEngineer = 4
+				spacer2 = 
+				preventVesselRecovery = False
+			}
+			MissionParamsExtras
+			{
+				facilityOpenAC = False
+				astronautHiresAreFree = True
+				spacer = 
+				facilityOpenEditor = False
+				launchSitesOpen = True
+				spacer2 = 
+				cheatsEnabled = False
+			}
+			MissionParamsFacilities
+			{
+				facilityLevelAdmin = 3
+				facilityLevelAC = 3
+				facilityLevelLaunchpad = 3
+				facilityLevelMC = 3
+				facilityLevelRD = 3
+				facilityLevelRunway = 3
+				facilityLevelSPH = 3
+				facilityLevelTS = 3
+				facilityLevelVAB = 3
+			}
+			ContractConfiguratorParameters
+			{
+				DisplayOfferedOrbits = True
+				DisplayActiveOrbits = True
+				DisplayOfferedWaypoints = True
+				DisplayActiveWaypoints = True
+				ActiveContractMultiplier = 1
+				trivialContractLimit = -1
+				significantContractLimit = -1
+				exceptionalContractLimit = -1
+				lastMCButton = All
+				lastMCButton = All
+				trivialContractLimit = -1
+				significantContractLimit = -1
+				exceptionalContractLimit = -1
+			}
+		}
+		SAP_PARAMETERS
+		{
+			parametersDisplayedInSAP = startUT
+			parametersDisplayedInSAP = partFilter
+			parametersDisplayedInSAP = autoGenerateCrew
+			parametersDisplayedInSAP = gameParameters
+			parametersDisplayedInSAP = resourceSeed
+		}
+	}
+	SCOREMODULES
+	{
+	}
+	AWARDMODULES
+	{
+		AWARDMODULE
+		{
+			name = AwardModule_MissionTime
+			id = 73
+			awardID = MissionTime
+			enabled = False
+			score = 0
+			missionTime = 0
+		}
+		AWARDMODULE
+		{
+			name = AwardModule_Fuel
+			id = 74
+			awardID = Fuel
+			enabled = False
+			score = 0
+			resourceName = LiquidFuel
+			resourceAmount = 0
+		}
+		AWARDMODULE
+		{
+			name = AwardModule_KerbalsSurvived
+			id = 75
+			awardID = KerbalsSurvived
+			enabled = False
+			score = 0
+		}
+		AWARDMODULE
+		{
+			name = AwardModule_KerbalsDied
+			id = 76
+			awardID = KerbalsDied
+			enabled = False
+			score = 0
+		}
+		AWARDMODULE
+		{
+			name = AwardModule_TraveledLessThan
+			id = 77
+			awardID = TraveledLessThan
+			enabled = False
+			score = 0
+			distance = 0
+		}
+		AWARDMODULE
+		{
+			name = AwardModule_TraveledMoreThan
+			id = 78
+			awardID = TraveledMoreThan
+			enabled = False
+			score = 0
+			distance = 0
+		}
+		AWARDMODULE
+		{
+			name = AwardModule_VesselsUsed
+			id = 79
+			awardID = VesselsUsed
+			enabled = False
+			score = 0
+			vesselsUsed = 0
+		}
+		AWARDMODULE
+		{
+			name = AwardModule_LandedOn
+			id = 80
+			awardID = LandedOn
+			enabled = False
+			score = 0
+			vesselID = 0
+			distance = 0
+		}
+		AWARDMODULE
+		{
+			name = AwardModule_PlanetsLanded
+			id = 81
+			awardID = PlanetsLanded
+			enabled = False
+			score = 0
+			planetsLanded = 0
+		}
+		AWARDMODULE
+		{
+			name = AwardModule_Score
+			id = 82
+			awardID = BronzeAward
+			enabled = True
+			score = 0
+		}
+		AWARDMODULE
+		{
+			name = AwardModule_Score
+			id = 83
+			awardID = SilverAward
+			enabled = True
+			score = 0
+		}
+		AWARDMODULE
+		{
+			name = AwardModule_Score
+			id = 84
+			awardID = GoldAward
+			enabled = True
+			score = 0
+		}
+	}
+	NODES
+	{
+		NODE
+		{
+			title = Start Node
+			id = fd227cb8-4ede-469b-a136-949ee8a569da
+			description = 
+			category = Start
+			showScreenMessage = False
+			msgTime = 5
+			editorPosition = 0,0
+			isStartNode = True
+			isEndNode = False
+			message = 
+			dockedIndex = 0
+			isObjective = False
+			isCatchAll = False
+			isEvent = False
+			activateOnceOnly = True
+			activatedUT = 0
+			isLogicNode = False
+			basicNodeSource = 
+			basicNodeIconURL = 
+			nodeColor = #B2BBC5
+			missionEndOptions = Success
+			TONODEIDS
+			{
+				nodeID = d43ea6a7-2c72-40ba-81bf-2716a8bcd9ce
+			}
+			NODEBODY_PARAMETERS
+			{
+				MODULE_PARAMETER
+				{
+					module = MissionSituation
+					parameter = startUT
+				}
+			}
+			DOCKEDNODEIDS
+			{
+				nodeID = fdb48e73-b251-4603-a68c-bf83fbb0be1c
+			}
+		}
+		NODE
+		{
+			title = Contract Settings
+			id = fdb48e73-b251-4603-a68c-bf83fbb0be1c
+			description = Rewards, penalties and offer settings
+			category = Contract
+			showScreenMessage = False
+			msgTime = 5
+			editorPosition = 0,0
+			isStartNode = False
+			isEndNode = True
+			message = 
+			dockedIndex = 0
+			isObjective = False
+			isCatchAll = False
+			isEvent = False
+			activateOnceOnly = True
+			activatedUT = 0
+			isLogicNode = False
+			basicNodeSource = ContractSettings
+			basicNodeIconURL = funds
+			nodeColor = #7F7F7F
+			dockParentNodeID = fd227cb8-4ede-469b-a136-949ee8a569da
+			missionEndOptions = Success
+			TESTGROUPS
+			{
+				TESTGROUP
+				{
+					title = 
+				}
+			}
+			ACTIONS
+			{
+				ACTIONMODULE
+				{
+					name = ActionContractSettings
+					title = Contract Settings
+					parametersDisplayedInSAP = rewardFunds
+					parametersDisplayedInSAP = rewardScience
+					parametersDisplayedInSAP = rewardReputation
+					parametersDisplayedInSAP = advanceFunds
+					parametersDisplayedInSAP = failureFunds
+					parametersDisplayedInSAP = failureReputation
+					parametersDisplayedInSAP = repeatable
+					parametersDisplayedInSAP = maxCompletions
+					parametersDisplayedInSAP = maxSimultaneous
+					parametersDisplayedInSAP = prestige
+					parametersDisplayedInSAP = minExpiryDays
+					parametersDisplayedInSAP = maxExpiryDays
+					parametersDisplayedInSAP = declinable
+					parametersDisplayedInSAP = autoAccept
+					parametersDisplayedInSAP = deadlineDays
+					parametersDisplayedInSAP = cancellable
+					parametersDisplayedInSAP = agent
+					parametersDisplayedInSAP = targetBody
+					parametersDisplayedInSAP = contractDescription
+					parametersDisplayedInSAP = genericTitle
+					parametersDisplayedInSAP = genericDescription
+					parametersDisplayedInSAP = synopsis
+					parametersDisplayedInSAP = completedMessage
+					parametersDisplayedInSAP = notes
+					parametersDisplayedInSAP = contractTag
+					parametersDisplayedInSAP = sortKey
+					restartOnSceneLoad = False
+					isRunning = False
+					rewardFunds = 80000
+					rewardScience = 0
+					rewardReputation = 8
+					advanceFunds = 10000
+					failureFunds = 0
+					failureReputation = 5
+					repeatable = False
+					maxCompletions = 0
+					maxSimultaneous = 1
+					prestige = Significant
+					minExpiryDays = 0
+					maxExpiryDays = 0
+					declinable = True
+					autoAccept = False
+					deadlineDays = 0
+					cancellable = True
+					agent = 
+					targetBody = Mun
+					synopsis = Put a relay satellite in orbit of the Mun
+					completedMessage = The Mun relay is online: probes at the Mun can reach the KSC.
+					notes = 
+					tag = 
+					sortKey = 
+				}
+			}
+			NODEBODY_PARAMETERS
+			{
+				MODULE_PARAMETER
+				{
+					module = ActionContractSettings
+					parameter = rewardFunds
+				}
+				MODULE_PARAMETER
+				{
+					module = ActionContractSettings
+					parameter = rewardScience
+				}
+				MODULE_PARAMETER
+				{
+					module = ActionContractSettings
+					parameter = rewardReputation
+				}
+				MODULE_PARAMETER
+				{
+					module = ActionContractSettings
+					parameter = repeatable
+				}
+			}
+		}
+		NODE
+		{
+			title = All Of
+			id = d43ea6a7-2c72-40ba-81bf-2716a8bcd9ce
+			description = Every branch, in any order, then continue
+			category = Utility
+			showScreenMessage = False
+			msgTime = 5
+			editorPosition = 300,0
+			isStartNode = False
+			isEndNode = False
+			message = 
+			dockedIndex = 0
+			isObjective = False
+			isCatchAll = False
+			isEvent = False
+			activateOnceOnly = True
+			activatedUT = 0
+			isLogicNode = False
+			basicNodeSource = AllAnyOrder
+			basicNodeIconURL = EmptyTrue
+			nodeColor = #F68834
+			missionEndOptions = Success
+			FROMNODES
+			{
+				FROMNODE
+				{
+					nodeID = fd227cb8-4ede-469b-a136-949ee8a569da
+					connectorColor = #FFFFFF
+				}
+			}
+			TONODEIDS
+			{
+				nodeID = 374930cd-3b2d-48e6-a9c5-cbca930617c4
+				nodeID = c5d20a1d-8ee5-4689-a185-cdbdf27f9f3f
+				nodeID = d2bdf057-9b72-4c97-b6d3-8e53b197bba9
+				nodeID = e3f1246a-fd75-4d65-944b-26e98e343664
+			}
+			TESTGROUPS
+			{
+				TESTGROUP
+				{
+					title = 
+				}
+			}
+			ACTIONS
+			{
+				ACTIONMODULE
+				{
+					name = ActionCBAllAnyOrder
+					title = All Of
+					parametersDisplayedInSAP = sameVessel
+					parametersDisplayedInSAP = blockTitle
+					restartOnSceneLoad = False
+					isRunning = False
+					sameVessel = True
+					blockTitle = Launch a new relay satellite into orbit of the Mun
+				}
+			}
+			NODEBODY_PARAMETERS
+			{
+				MODULE_PARAMETER
+				{
+					module = ActionCBAllAnyOrder
+					parameter = sameVessel
+				}
+			}
+		}
+		NODE
+		{
+			title = New Vessel
+			id = 374930cd-3b2d-48e6-a9c5-cbca930617c4
+			description = The vessel must be newly launched
+			category = Vessel
+			showScreenMessage = False
+			msgTime = 5
+			editorPosition = 600,-300
+			isStartNode = False
+			isEndNode = False
+			message = 
+			dockedIndex = 0
+			isObjective = True
+			isCatchAll = False
+			isEvent = False
+			activateOnceOnly = True
+			activatedUT = 0
+			isLogicNode = False
+			basicNodeSource = NewVessel
+			basicNodeIconURL = create-vessel
+			nodeColor = #3475F0
+			missionEndOptions = Success
+			FROMNODES
+			{
+				FROMNODE
+				{
+					nodeID = d43ea6a7-2c72-40ba-81bf-2716a8bcd9ce
+					connectorColor = #FFFFFF
+				}
+			}
+			TONODEIDS
+			{
+				nodeID = 0f6f11a3-a0c0-4428-85fa-024cc40fdf41
+			}
+			TESTGROUPS
+			{
+				TESTGROUP
+				{
+					title = 
+					TESTMODULE
+					{
+						name = TestCBNewVessel
+						title = New Vessel
+						parametersDisplayedInSAP = vesselID
+						vesselID = 0
+					}
+				}
+			}
+			NODEBODY_PARAMETERS
+			{
+				MODULE_PARAMETER
+				{
+					module = TestCBNewVessel
+					parameter = vesselID
+				}
+			}
+		}
+		NODE
+		{
+			title = Dish That Reaches Kerbin
+			id = c5d20a1d-8ee5-4689-a185-cdbdf27f9f3f
+			description = Check a vessel's RemoteTech antennas
+			category = RemoteTech
+			showScreenMessage = False
+			msgTime = 5
+			editorPosition = 600,-100
+			isStartNode = False
+			isEndNode = False
+			message = 
+			dockedIndex = 0
+			isObjective = True
+			isCatchAll = False
+			isEvent = False
+			activateOnceOnly = True
+			activatedUT = 0
+			isLogicNode = False
+			basicNodeSource = RTHasAntenna
+			basicNodeIconURL = fail-part
+			nodeColor = #7F7F7F
+			missionEndOptions = Success
+			FROMNODES
+			{
+				FROMNODE
+				{
+					nodeID = d43ea6a7-2c72-40ba-81bf-2716a8bcd9ce
+					connectorColor = #FFFFFF
+				}
+			}
+			TONODEIDS
+			{
+				nodeID = 0f6f11a3-a0c0-4428-85fa-024cc40fdf41
+			}
+			TESTGROUPS
+			{
+				TESTGROUP
+				{
+					title = 
+					TESTMODULE
+					{
+						name = TestCBRTHasAntenna
+						title = Dish That Reaches Kerbin
+						parametersDisplayedInSAP = antennaType
+						parametersDisplayedInSAP = minCount
+						parametersDisplayedInSAP = maxCount
+						parametersDisplayedInSAP = minRangeKm
+						parametersDisplayedInSAP = maxRangeKm
+						parametersDisplayedInSAP = mustReach
+						parametersDisplayedInSAP = body
+						parametersDisplayedInSAP = vesselID
+						vesselID = 0
+						antennaType = Dish
+						minCount = 1
+						maxCount = 0
+						minRangeKm = 0
+						maxRangeKm = 0
+						mustReach = CelestialBody
+						body = Kerbin
+					}
+				}
+			}
+			NODEBODY_PARAMETERS
+			{
+				MODULE_PARAMETER
+				{
+					module = TestCBRTHasAntenna
+					parameter = antennaType
+				}
+				MODULE_PARAMETER
+				{
+					module = TestCBRTHasAntenna
+					parameter = vesselID
+				}
+			}
+		}
+		NODE
+		{
+			title = Connected to the KSC
+			id = d2bdf057-9b72-4c97-b6d3-8e53b197bba9
+			description = Vessel connected to the KSC
+			category = RemoteTech
+			showScreenMessage = False
+			msgTime = 5
+			editorPosition = 600,100
+			isStartNode = False
+			isEndNode = False
+			message = 
+			dockedIndex = 0
+			isObjective = True
+			isCatchAll = False
+			isEvent = False
+			activateOnceOnly = True
+			activatedUT = 0
+			isLogicNode = False
+			basicNodeSource = RTKSCConnection
+			basicNodeIconURL = test-vessel-distance-to-another-vessel
+			nodeColor = #7F7F7F
+			missionEndOptions = Success
+			FROMNODES
+			{
+				FROMNODE
+				{
+					nodeID = d43ea6a7-2c72-40ba-81bf-2716a8bcd9ce
+					connectorColor = #FFFFFF
+				}
+			}
+			TONODEIDS
+			{
+				nodeID = 0f6f11a3-a0c0-4428-85fa-024cc40fdf41
+			}
+			TESTGROUPS
+			{
+				TESTGROUP
+				{
+					title = 
+					TESTMODULE
+					{
+						name = TestCBRTKSCConnection
+						title = Connected to the KSC
+						parametersDisplayedInSAP = connected
+						parametersDisplayedInSAP = vesselID
+						vesselID = 0
+						connected = True
+					}
+				}
+			}
+			NODEBODY_PARAMETERS
+			{
+				MODULE_PARAMETER
+				{
+					module = TestCBRTKSCConnection
+					parameter = connected
+				}
+				MODULE_PARAMETER
+				{
+					module = TestCBRTKSCConnection
+					parameter = vesselID
+				}
+			}
+		}
+		NODE
+		{
+			title = Orbit the Mun
+			id = e3f1246a-fd75-4d65-944b-26e98e343664
+			description = Orbit a body, with optional limits
+			category = Location
+			showScreenMessage = False
+			msgTime = 5
+			editorPosition = 600,300
+			isStartNode = False
+			isEndNode = False
+			message = 
+			dockedIndex = 0
+			isObjective = True
+			isCatchAll = False
+			isEvent = False
+			activateOnceOnly = True
+			activatedUT = 0
+			isLogicNode = False
+			basicNodeSource = ReachOrbit
+			basicNodeIconURL = orbit
+			nodeColor = #73D2D6
+			missionEndOptions = Success
+			FROMNODES
+			{
+				FROMNODE
+				{
+					nodeID = d43ea6a7-2c72-40ba-81bf-2716a8bcd9ce
+					connectorColor = #FFFFFF
+				}
+			}
+			TONODEIDS
+			{
+				nodeID = 0f6f11a3-a0c0-4428-85fa-024cc40fdf41
+			}
+			TESTGROUPS
+			{
+				TESTGROUP
+				{
+					title = 
+					TESTMODULE
+					{
+						name = TestCBReachOrbit
+						title = Orbit the Mun
+						parametersDisplayedInSAP = body
+						parametersDisplayedInSAP = situation
+						parametersDisplayedInSAP = minApA
+						parametersDisplayedInSAP = maxApA
+						parametersDisplayedInSAP = minPeA
+						parametersDisplayedInSAP = maxPeA
+						parametersDisplayedInSAP = minAltitude
+						parametersDisplayedInSAP = maxAltitude
+						parametersDisplayedInSAP = minInclination
+						parametersDisplayedInSAP = maxInclination
+						parametersDisplayedInSAP = minEccentricity
+						parametersDisplayedInSAP = maxEccentricity
+						parametersDisplayedInSAP = minArgumentOfPeriapsis
+						parametersDisplayedInSAP = maxArgumentOfPeriapsis
+						parametersDisplayedInSAP = minPeriodMinutes
+						parametersDisplayedInSAP = maxPeriodMinutes
+						parametersDisplayedInSAP = vesselID
+						vesselID = 0
+						body = Mun
+						situation = Orbiting
+						minApA = 0
+						maxApA = 0
+						minPeA = 50000
+						maxPeA = 0
+						minAltitude = 0
+						maxAltitude = 0
+						minInclination = 0
+						maxInclination = 0
+						minEccentricity = 0
+						maxEccentricity = 0
+						minArgumentOfPeriapsis = 0
+						maxArgumentOfPeriapsis = 0
+						minPeriodMinutes = 0
+						maxPeriodMinutes = 0
+					}
+				}
+			}
+			NODEBODY_PARAMETERS
+			{
+				MODULE_PARAMETER
+				{
+					module = TestCBReachOrbit
+					parameter = body
+				}
+				MODULE_PARAMETER
+				{
+					module = TestCBReachOrbit
+					parameter = minPeA
+				}
+				MODULE_PARAMETER
+				{
+					module = TestCBReachOrbit
+					parameter = vesselID
+				}
+			}
+		}
+		NODE
+		{
+			title = Message Inbox
+			id = 0f6f11a3-a0c0-4428-85fa-024cc40fdf41
+			description = Send a message to the inbox
+			category = Utility
+			showScreenMessage = False
+			msgTime = 5
+			editorPosition = 900,0
+			isStartNode = False
+			isEndNode = True
+			message = 
+			dockedIndex = 0
+			isObjective = False
+			isCatchAll = False
+			isEvent = False
+			activateOnceOnly = True
+			activatedUT = 0
+			isLogicNode = False
+			basicNodeSource = MessageInbox
+			basicNodeIconURL = display-message
+			nodeColor = #F68834
+			missionEndOptions = Success
+			FROMNODES
+			{
+				FROMNODE
+				{
+					nodeID = 374930cd-3b2d-48e6-a9c5-cbca930617c4
+					connectorColor = #FFFFFF
+				}
+				FROMNODE
+				{
+					nodeID = c5d20a1d-8ee5-4689-a185-cdbdf27f9f3f
+					connectorColor = #FFFFFF
+				}
+				FROMNODE
+				{
+					nodeID = d2bdf057-9b72-4c97-b6d3-8e53b197bba9
+					connectorColor = #FFFFFF
+				}
+				FROMNODE
+				{
+					nodeID = e3f1246a-fd75-4d65-944b-26e98e343664
+					connectorColor = #FFFFFF
+				}
+			}
+			TESTGROUPS
+			{
+				TESTGROUP
+				{
+					title = 
+				}
+			}
+			ACTIONS
+			{
+				ACTIONMODULE
+				{
+					name = ActionCBMail
+					title = Message Inbox
+					parametersDisplayedInSAP = subject
+					parametersDisplayedInSAP = message
+					restartOnSceneLoad = False
+					isRunning = False
+					subject = Mun relay online
+					message = The new relay satellite is in place around the Mun.
+				}
+			}
+			NODEBODY_PARAMETERS
+			{
+				MODULE_PARAMETER
+				{
+					module = ActionCBMail
+					parameter = subject
+				}
+			}
+		}
+		NODE
+		{
+			title = Requires: Body Milestone
+			id = a9ce70a5-354a-40ce-89d2-19124fc5e393
+			description = Offer only after a milestone at a body
+			category = Contract
+			showScreenMessage = False
+			msgTime = 5
+			editorPosition = 0,250
+			isStartNode = False
+			isEndNode = True
+			message = 
+			dockedIndex = 0
+			isObjective = False
+			isCatchAll = False
+			isEvent = False
+			activateOnceOnly = True
+			activatedUT = 0
+			isLogicNode = False
+			basicNodeSource = RequireBodyProgress
+			basicNodeIconURL = orbit
+			nodeColor = #7F7F7F
+			missionEndOptions = Success
+			TESTGROUPS
+			{
+				TESTGROUP
+				{
+					title = 
+				}
+			}
+			ACTIONS
+			{
+				ACTIONMODULE
+				{
+					name = ActionRequireBodyProgress
+					title = Requires: Body Milestone
+					parametersDisplayedInSAP = progress
+					parametersDisplayedInSAP = body
+					parametersDisplayedInSAP = crew
+					parametersDisplayedInSAP = invert
+					parametersDisplayedInSAP = requirementTitle
+					parametersDisplayedInSAP = inGroup
+					parametersDisplayedInSAP = checkWhileActive
+					restartOnSceneLoad = False
+					isRunning = False
+					progress = Orbit
+					body = Mun
+					crew = Any
+					invert = False
+					requirementTitle = 
+					inGroup = 
+					checkWhileActive = Default
+				}
+			}
+			NODEBODY_PARAMETERS
+			{
+				MODULE_PARAMETER
+				{
+					module = ActionRequireBodyProgress
+					parameter = progress
+				}
+				MODULE_PARAMETER
+				{
+					module = ActionRequireBodyProgress
+					parameter = body
+				}
+			}
+		}
+		NODE
+		{
+			title = Requires: RemoteTech Active Range
+			id = b4e57865-9383-4524-a3f1-746596dd505d
+			description = Offer once the network reaches a body
+			category = RemoteTech
+			showScreenMessage = False
+			msgTime = 5
+			editorPosition = 0,400
+			isStartNode = False
+			isEndNode = True
+			message = 
+			dockedIndex = 0
+			isObjective = False
+			isCatchAll = False
+			isEvent = False
+			activateOnceOnly = True
+			activatedUT = 0
+			isLogicNode = False
+			basicNodeSource = RequireRTActiveRange
+			basicNodeIconURL = orbit
+			nodeColor = #7F7F7F
+			missionEndOptions = Success
+			TESTGROUPS
+			{
+				TESTGROUP
+				{
+					title = 
+				}
+			}
+			ACTIONS
+			{
+				ACTIONMODULE
+				{
+					name = ActionRequireRTActiveRange
+					title = Requires: RemoteTech Active Range
+					parametersDisplayedInSAP = body
+					parametersDisplayedInSAP = rangeKm
+					parametersDisplayedInSAP = invert
+					parametersDisplayedInSAP = requirementTitle
+					parametersDisplayedInSAP = inGroup
+					parametersDisplayedInSAP = checkWhileActive
+					restartOnSceneLoad = False
+					isRunning = False
+					body = Mun
+					rangeKm = 12000
+					invert = True
+					requirementTitle = The network doesn't reach the Mun yet
+					inGroup = 
+					checkWhileActive = Default
+				}
+			}
+			NODEBODY_PARAMETERS
+			{
+				MODULE_PARAMETER
+				{
+					module = ActionRequireRTActiveRange
+					parameter = body
+				}
+				MODULE_PARAMETER
+				{
+					module = ActionRequireRTActiveRange
+					parameter = rangeKm
+				}
+			}
+		}
+	}
+	TAGS
+	{
+	}
+}
+EDITOR_STATUS
+{
+	canvasPosition = 600,-100,0
+	zoomLevel = 0.8
+}

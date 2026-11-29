@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Converter core. Deliberately has NO references to KSP or Unity so it can be built,
+    run and tested outside the game. The in-game plugin references this assembly.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>ContractBuilder.Core</AssemblyName>
+    <RootNamespace>ContractBuilder.Core</RootNamespace>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+</Project>

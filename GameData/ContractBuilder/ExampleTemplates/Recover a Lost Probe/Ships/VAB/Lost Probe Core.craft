@@ -1,0 +1,45 @@
+ship = Lost Probe Core
+version = 1.12.5
+description = A probe core lost in orbit. Used by the Contract Builder example contract "Recover a Lost Probe".
+type = VAB
+size = 0.8,0.4,0.8
+steamPublishedFileId = 0
+persistentId = 1781654319
+rot = 0,0,0,1
+missionFlag = Squad/Flags/default
+vesselType = Probe
+PART
+{
+	part = probeCoreOcto.v2_4294610328
+	partName = Part
+	persistentId = 2715318405
+	pos = 0,15,0
+	attPos = 0,0,0
+	attPos0 = 0,15,0
+	rot = 0,0,0,1
+	attRot = 0,0,0,1
+	attRot0 = 0,0,0,1
+	mir = 1,1,1
+	symMethod = Radial
+	autostrutMode = Off
+	rigidAttachment = False
+	istg = 0
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = -1
+	attm = 0
+	modCost = 0
+	modMass = 0
+	modSize = 0,0,0
+	EVENTS
+	{
+	}
+	ACTIONS
+	{
+	}
+	PARTDATA
+	{
+	}
+}

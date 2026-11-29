@@ -1,0 +1,100 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The in-game plugin. References the game's own DLLs straight from your KSP install
+    (they are never copied into the build output or the repo).
+
+    KSPDir (your KSP install) comes from ContractBuilder.user.props in the repo root, which git ignores.
+    Copy ContractBuilder.user.props.example to create it, or pass /p:KSPDir=... to msbuild.
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)..\..\ContractBuilder.user.props"
+          Condition="'$(KSPDir)' == '' And Exists('$(MSBuildThisFileDirectory)..\..\ContractBuilder.user.props')" />
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>ContractBuilder</AssemblyName>
+    <RootNamespace>ContractBuilder</RootNamespace>
+    <Version>0.1.0</Version>
+    <KSPManaged>$(KSPDir)\KSP_x64_Data\Managed</KSPManaged>
+    <GameDataTarget>$(KSPDir)\GameData\ContractBuilder\Plugins</GameDataTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ContractBuilder.Core\ContractBuilder.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(KSPManaged)\Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Assembly-CSharp-firstpass">
+      <HintPath>$(KSPManaged)\Assembly-CSharp-firstpass.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(KSPDir)\GameData\000_Harmony\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(KSPManaged)\UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(KSPManaged)\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.IMGUIModule">
+      <HintPath>$(KSPManaged)\UnityEngine.IMGUIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.ImageConversionModule">
+      <HintPath>$(KSPManaged)\UnityEngine.ImageConversionModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.InputLegacyModule">
+      <HintPath>$(KSPManaged)\UnityEngine.InputLegacyModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.TextRenderingModule">
+      <HintPath>$(KSPManaged)\UnityEngine.TextRenderingModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(KSPManaged)\UnityEngine.UI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UIModule">
+      <HintPath>$(KSPManaged)\UnityEngine.UIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Clear error instead of dozens of missing-reference errors when KSPDir isn't set up -->
+  <Target Name="CheckKSPDir" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(KSPDir)' == ''"
+           Text="KSPDir isn't set. Copy ContractBuilder.user.props.example to ContractBuilder.user.props and set your KSP path." />
+    <Error Condition="'$(KSPDir)' != '' And !Exists('$(KSPManaged)\Assembly-CSharp.dll')"
+           Text="No KSP found at '$(KSPDir)' (looked for $(KSPManaged)\Assembly-CSharp.dll). Check KSPDir in ContractBuilder.user.props." />
+  </Target>
+
+  <!-- After every build, install the plugin into the dev KSP's GameData -->
+  <Target Name="CopyToGameData" AfterTargets="Build">
+    <ItemGroup>
+      <PluginFiles Include="$(TargetDir)ContractBuilder.dll;$(TargetDir)ContractBuilder.Core.dll;$(TargetDir)ContractBuilder.pdb;$(TargetDir)ContractBuilder.Core.pdb" />
+    </ItemGroup>
+    <ItemGroup>
+      <!-- Node definitions etc. shipped with the mod (repo: GameData/ContractBuilder) -->
+      <ModDataFiles Include="$(MSBuildThisFileDirectory)..\..\GameData\ContractBuilder\**\*.cfg;$(MSBuildThisFileDirectory)..\..\GameData\ContractBuilder\*.version" />
+      <!-- Example contracts for the Open dialog's "Example Templates" tab (missions and their craft files) -->
+      <ExampleTemplateFiles Include="$(MSBuildThisFileDirectory)..\..\GameData\ContractBuilder\ExampleTemplates\**\*.mission;$(MSBuildThisFileDirectory)..\..\GameData\ContractBuilder\ExampleTemplates\**\*.craft" />
+    </ItemGroup>
+    <MakeDir Directories="$(GameDataTarget)" />
+    <Copy SourceFiles="@(PluginFiles)" DestinationFolder="$(GameDataTarget)" SkipUnchangedFiles="false" ContinueOnError="true" />
+    <Copy SourceFiles="@(ModDataFiles)" DestinationFolder="$(KSPDir)\GameData\ContractBuilder\%(RecursiveDir)" SkipUnchangedFiles="false" ContinueOnError="true" />
+    <Copy SourceFiles="@(ExampleTemplateFiles)" DestinationFolder="$(KSPDir)\GameData\ContractBuilder\ExampleTemplates\%(RecursiveDir)" SkipUnchangedFiles="false" ContinueOnError="true" />
+    <Message Importance="high" Text="Contract Builder installed to $(GameDataTarget)" />
+  </Target>
+
+</Project>

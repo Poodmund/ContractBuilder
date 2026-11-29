@@ -1,0 +1,10 @@
+<Project>
+  <!--
+    Copy this file to ContractBuilder.user.props (same folder) and set KSPDir to your KSP install.
+    ContractBuilder.user.props is ignored by git, so your path stays on your machine.
+    You can also pass /p:KSPDir=... to msbuild instead.
+  -->
+  <PropertyGroup>
+    <KSPDir>C:\Path\To\Kerbal Space Program</KSPDir>
+  </PropertyGroup>
+</Project>

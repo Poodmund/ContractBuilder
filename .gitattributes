@@ -1,0 +1,14 @@
+# Normalise line endings in the repo; Windows checkouts get CRLF.
+* text=auto
+
+*.sln     text eol=crlf
+*.csproj  text eol=crlf
+*.props   text eol=crlf
+*.cs      text eol=crlf
+*.cfg     text eol=crlf
+*.mission text eol=crlf
+*.craft   text eol=crlf
+
+*.png binary
+*.dds binary
+*.dll binary
