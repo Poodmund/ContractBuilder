@@ -147,6 +147,11 @@ namespace ContractBuilder.Core
             var helpersPending = new List<CfgNode>();
             string expression = null;
             List<string> listed = null;
+            // With "Repeat values" set, picks use SelectUnique() rather than Random(): Contract Configurator then
+            // chooses among the values not already used, instead of picking at random and possibly failing the check.
+            string uniqueness = m.GetValue("uniqueness", "None");
+            bool unique = uniqueness == "NotWhileActive" || uniqueness == "NeverRepeat";
+            string pick = unique ? ".SelectUnique()" : ".Random()";
 
             switch (mode)
             {
@@ -170,6 +175,10 @@ namespace ContractBuilder.Core
                         expression = BiomePreset(m.GetValue("biomePreset", "WithScienceLeft"), bodyRef);
                     }
                     if (expression == null) { error = "Contract Variable '" + name + "': presets are only for body and biome variables."; return null; }
+                    if (unique && expression.EndsWith(".Random()"))
+                    {
+                        expression = expression.Substring(0, expression.Length - ".Random()".Length) + pick;
+                    }
                     break;
                 case "OneOf":
                 case "OneContractEach":
@@ -219,7 +228,7 @@ namespace ContractBuilder.Core
                 {
                     data = new CfgNode("DATA");
                     data.AddValue("type", ccType);
-                    data.AddValue(name, sb + ".Random()");
+                    data.AddValue(name, sb + pick);
                 }
             }
             else
@@ -241,7 +250,7 @@ namespace ContractBuilder.Core
                 string title = CfgNode.SanitizeText(m.GetValue("requirementText", "")).Trim();
                 if (title.Length > 0) data.AddValue("title", title);
                 else data.AddValue("hidden", true);
-                switch (m.GetValue("uniqueness", "None"))
+                switch (uniqueness)
                 {
                     case "NotWhileActive": data.AddValue("uniquenessCheck", "CONTRACT_ACTIVE"); break;
                     case "NeverRepeat": data.AddValue("uniquenessCheck", "CONTRACT_ALL"); break;

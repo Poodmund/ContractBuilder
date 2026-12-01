@@ -2,7 +2,7 @@
 
 A KSP 1.12+ mod that adds a Contract Builder to the main menu: a node-based editor, built on the Making History Mission Builder's environment and tooling, for designing Contract Configurator contracts and exporting them straight into the game.
 
-Status: v0.1.0. The Contract Builder editor, the converter and the export are working in-game. Exported contracts need only Contract Configurator and HarmonyKSP; the Contract Builder itself isn't needed to play them.
+Status: v0.2.0. The Contract Builder editor, the converter and the export are working in-game. Exported contracts need only Contract Configurator (and HarmonyKSP and ModuleManager as dependencies of Contract Configurator); the Contract Builder itself isn't needed to play them.
 
 ## Requirements
 
@@ -51,16 +51,17 @@ Main menu → Start Game → Contract Builder opens the Mission Builder's editor
 - Extra objective and effect nodes for Contract Configurator features (antennas, resources, passengers, generated orbits, unlocking parts...) sit in the stock Vessel, Kerbal, Location, Resources and Utility categories.
 - With SCANsat, RemoteTech or Kerbalism installed, a sidebar category for each appears, with nodes for their Contract Configurator features (scan coverage, antennas, KSC connection, signal delay, network coverage...) or, for Kerbalism, its life support, facilities, radiation zones and long crewed stays. Contracts using them are only loaded in games that have the mod.
 - The stock Contract Validation Report also lists everything that would stop or change the export, highlighted on the nodes concerned.
-- The Export Contract button (right of the Validation Report button) writes the contract to `GameData\ContractBuilder\Contracts\` and loads it into the running game (no restart needed).
+- The Export Contract button (right of the Validation Report button) writes the contract to `GameData\ContractBuilder\Contracts\` (or the folder set on a Contract Group node) and loads it into the running game (no restart needed).
+- Docking follows contract rules: Contract Settings and Contract Group dock onto Start, actions dock onto Start (on acceptance) or an objective (when it's completed), Objective Options onto an objective, and Use Variables onto an objective, Spawn Vessel or Spawn Kerbal. Objectives are connected with arrows.
 - The Export button and Contract category use the stock Contracts app icon, read from the game's loaded textures.
 
 ## Exported contracts
 
-- Each contract goes to `GameData\ContractBuilder\Contracts\<Name>\<Name>.cfg`, with spawned craft in `Ships\` and an `export-report.txt` explaining anything dropped or approximated.
+- Each contract goes to `GameData\ContractBuilder\Contracts\<Name>\<Name>.cfg`, with spawned craft in `Ships\` and an `export-report.txt` explaining anything dropped or approximated. A Contract Group node's "Folder in GameData" exports to another folder instead (e.g. `GameData\MyContractPack\Contracts\`), which suits contract packs.
 - Contracts are named `CB_<Name>`. Every contract belongs to a Contract Configurator contract group:
   - by default the Contract Builder's own group, `ContractBuilder`, defined in `CB_ContractGroup.cfg`;
   - or the group set with a Contract Group node (Contract category, dock it to Start): a name, a display name, a default agency, and limits shared by all the group's contracts. It's defined in `CB_Group_<name>.cfg`.
-  - Group files sit in `GameData\ContractBuilder\Contracts\`, next to the contract folders. The default agency is Jebediah Kerman's Junkyard and Spacecraft Parts Co; a contract's own Agent setting overrides it.
+  - Group files sit next to the contract folders. The default agency is Jebediah Kerman's Junkyard and Spacecraft Parts Co; a contract's own Agent setting overrides it.
 - Contract Configurator's debug window (Alt+F10) shows load errors for any contract.
 
 ## Sharing contracts
@@ -70,7 +71,7 @@ Exported contracts need only Contract Configurator (plus SCANsat, RemoteTech or 
 1. the contract's folder (`Contracts\<Name>\`, including any `Ships\` inside it), and
 2. its group file (`CB_ContractGroup.cfg`, or `CB_Group_<name>.cfg` if you used a Contract Group node).
 
-The group file is required: Contract Configurator won't load a contract whose group isn't defined. Both go anywhere under `GameData` (keeping them together in one folder is simplest). If you share several contracts of the same group, include the group file once; two copies of the same group would clash.
+The group file is required: Contract Configurator won't load a contract whose group isn't defined. Keep the folder layout you exported, from `GameData` down: a contract that spawns vessels finds their craft by their path in GameData, so its folder must stay where it was exported. (Contracts without Spawn Vessel nodes can go anywhere under `GameData`.) For a contract pack, set "Folder in GameData" on your Contract Group node to your pack's own folder and share that folder as it is. If you share several contracts of the same group, include the group file once; two copies of the same group would clash.
 
 ## Export rules
 

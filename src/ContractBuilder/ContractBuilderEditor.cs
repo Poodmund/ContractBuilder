@@ -199,7 +199,7 @@ namespace ContractBuilder
             // Defaults; the project's Contract Settings node overrides them.
             var options = ContractSettings.DefaultExportOptions();
             return export
-                ? ContractExporter.Export(file, options, EditorBridge.ContractsPath)
+                ? ContractExporter.Export(file, options, EditorBridge.GameDataPath)
                 : MissionConverter.Convert(file, options);
         }
 
@@ -226,13 +226,15 @@ namespace ContractBuilder
                 }
                 else
                 {
-                    string cfgPath = System.IO.Path.Combine(System.IO.Path.Combine(EditorBridge.ContractsPath, result.FolderName),
+                    string contractsRoot = ContractExporter.ContractsRoot(EditorBridge.GameDataPath, result);
+                    string cfgPath = System.IO.Path.Combine(System.IO.Path.Combine(contractsRoot, result.FolderName),
                                                             result.FolderName + ".cfg");
                     string groupName = result.GroupName ?? ContractSettings.GroupName;
-                    string groupPath = System.IO.Path.Combine(EditorBridge.ContractsPath, ContractExporter.GroupFileFor(groupName));
+                    string groupPath = System.IO.Path.Combine(contractsRoot, ContractExporter.GroupFileFor(groupName));
                     var load = ContractReloader.LoadIntoGame(cfgPath, result.ContractName, groupName, result.Needs, groupPath);
                     title = "Contract Exported";
                     message.Append("<color=#88ff88>Exported as <b>").Append(result.ContractName).Append("</b>.</color>\n")
+                           .Append("Folder: GameData/").Append(result.GameDataFolder).Append("/").Append(result.FolderName).Append("\n")
                            .Append(load.Loaded ? load.Message : "<color=#ffcc44>" + load.Message + "</color>");
                     AppendIssues(message, report, IssueSeverity.Warning, "#ffcc44", "Warnings");
                 }

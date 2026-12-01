@@ -14,6 +14,12 @@ namespace ContractBuilder
             get { return Path.Combine(KSPUtil.ApplicationRootPath, "GameData/ContractBuilder/PluginData"); }
         }
 
+        public static string GameDataPath
+        {
+            get { return Path.Combine(KSPUtil.ApplicationRootPath, "GameData"); }
+        }
+
+        /// <summary>The default export folder (a Contract Group node can choose another one).</summary>
         public static string ContractsPath
         {
             get { return Path.Combine(KSPUtil.ApplicationRootPath, "GameData/ContractBuilder/Contracts"); }

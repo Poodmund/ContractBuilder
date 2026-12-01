@@ -1,6 +1,7 @@
 # Build output
 bin/
 obj/
+docs/
 
 # Visual Studio / VS Code / Rider
 .vs/

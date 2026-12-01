@@ -41,6 +41,17 @@ namespace ContractBuilder
         private static readonly Dictionary<string, string> SidebarNames = new Dictionary<string, string>
         {
             { "Orbit", "Specific Orbit" },
+            // The stock "Vessel Destroyed" only works as a failure condition; the Contract Builder's own
+            // "Vessel Destroyed" is the objective.
+            { "Crashed", "Vessel Lost (Fail)" },
+        };
+
+        /// <summary>Stock nodes shown with a different short description and tooltip in the Contract Builder.</summary>
+        private static readonly Dictionary<string, string[]> SidebarTexts = new Dictionary<string, string[]>
+        {
+            { "Crashed", new[] { "Fail the contract if a vessel is destroyed",
+                "A failure condition: connect it from the Start node to a Fail End node, and the contract fails if the " +
+                "chosen vessel is destroyed. To make destroying a vessel an objective, use Vessel Destroyed." } },
         };
 
         /// <summary>True if any of the modules is one of the Contract Builder's own node modules.</summary>
@@ -105,6 +116,12 @@ namespace ContractBuilder
                 if (node.name != null && SidebarNames.TryGetValue(node.name, out renamed)) node.displayName = renamed;
                 node.description = ContractBuilderEnvironment.Rephrase(node.description);
                 node.tooltipDescription = ContractBuilderEnvironment.Rephrase(node.tooltipDescription);
+                string[] texts;
+                if (node.name != null && SidebarTexts.TryGetValue(node.name, out texts))
+                {
+                    node.description = texts[0];
+                    node.tooltipDescription = texts[1];
+                }
             }
 
             ContractBuilderMode.Log("Node list filtered for contracts: " + __instance.basicNodes.Count + " available, " +
@@ -489,6 +506,304 @@ namespace ContractBuilder
             all[0] = path; // path.Replace(folderPath, newFolder) is the new folder itself
             Array.Copy(subfolders, 0, all, 1, subfolders.Length);
             return all;
+        }
+    }
+}
+
+namespace ContractBuilder
+{
+    /// <summary>
+    /// Which nodes can be docked onto which in the Contract Builder. The stock editor only lets "logic" nodes
+    /// (Reach Altitude, Crew Count, Time Since Node... and our Objective Options and Use Variables) dock onto any
+    /// node but Start, and spawning nodes dock onto Start. Contracts need different rules:
+    ///
+    ///   Contract Settings, Contract Group  -> Start only (Contract Settings can't be undocked)
+    ///   Spawn Vessel, Spawn Kerbal         -> Start (as in the stock editor)
+    ///   Action nodes                       -> Start (on acceptance) or an objective (when it's completed)
+    ///   Objective Options                  -> an objective
+    ///   Use Variables                      -> an objective, Spawn Vessel or Spawn Kerbal
+    ///   Everything else (objectives and stock tests included) -> nothing; connect it with arrows
+    ///
+    /// As in the stock editor, nothing docks onto a node that is itself docked.
+    /// </summary>
+    internal static class DockingRules
+    {
+        internal enum Kind { Other, Start, Settings, Group, ObjectiveOptions, UseVariables, Spawn, Action, Objective }
+
+        internal static Kind KindOf(Expansions.Missions.MENode node)
+        {
+            if (node == null) return Kind.Other;
+            if (node.mission != null && node.mission.startNode == node) return Kind.Start;
+            var actions = node.actionModules;
+            if (actions != null)
+            {
+                foreach (var a in actions)
+                {
+                    if (a is Nodes.ActionContractSettings) return Kind.Settings;
+                    if (a is Nodes.ActionContractGroup) return Kind.Group;
+                    if (a is Nodes.ActionObjectiveOptions) return Kind.ObjectiveOptions;
+                    if (a is Nodes.ActionUseVariables) return Kind.UseVariables;
+                    // Requirements, Contract Variables and Contract Vessels stay on their own; logic groups use arrows.
+                    if (a is Nodes.ContractNodeModule || a is Nodes.LogicGroupEffect) return Kind.Other;
+                }
+            }
+            if (node.HasTestModules) return Kind.Objective;
+            if (node.IsVesselNode) return Kind.Spawn;
+            if (actions != null && actions.Count > 0) return Kind.Action;
+            return Kind.Other;
+        }
+
+        /// <summary>Whether the node can be docked anywhere at all.</summary>
+        internal static bool CanDock(Expansions.Missions.MENode node)
+        {
+            switch (KindOf(node))
+            {
+                case Kind.Settings:
+                case Kind.Group:
+                case Kind.Spawn:
+                case Kind.Action:
+                case Kind.ObjectiveOptions:
+                case Kind.UseVariables:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>Whether <paramref name="dragging"/> may be docked onto <paramref name="target"/>.</summary>
+        internal static bool Allowed(Expansions.Missions.MENode dragging, Expansions.Missions.MENode target)
+        {
+            if (dragging == null || target == null || dragging == target || target.IsDocked) return false;
+            Kind t = KindOf(target);
+            switch (KindOf(dragging))
+            {
+                case Kind.Settings:
+                case Kind.Group:
+                case Kind.Spawn:
+                    return t == Kind.Start;
+                case Kind.Action:
+                    return t == Kind.Start || t == Kind.Objective;
+                case Kind.ObjectiveOptions:
+                    return t == Kind.Objective;
+                case Kind.UseVariables:
+                    return t == Kind.Objective || t == Kind.Spawn;
+                default:
+                    return false;
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MEGUINode), "CanDock")]
+    internal static class CanDockPatch
+    {
+        private static void Postfix(MEGUINode __instance, ref bool __result)
+        {
+            if (!ContractBuilderMode.Active || __instance == null) return;
+            try { __result = DockingRules.CanDock(__instance.Node); }
+            catch (Exception e) { ContractBuilderMode.LogWarning("Docking check failed: " + e.Message); }
+        }
+    }
+
+    [HarmonyPatch(typeof(MEGUINode), "WillDock")]
+    internal static class WillDockPatch
+    {
+        private static bool Prefix(MEGUINode dragging, MEGUINode target, ref bool __result)
+        {
+            if (!ContractBuilderMode.Active) return true;
+            try
+            {
+                __result = dragging != null && target != null && DockingRules.Allowed(dragging.Node, target.Node);
+            }
+            catch (Exception e)
+            {
+                ContractBuilderMode.LogWarning("Docking check failed: " + e.Message);
+                __result = false;
+            }
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Docked nodes in a contract don't lead anywhere: an action docked onto an objective happens when the objective
+    /// is completed, and options and variables only change the node they're docked onto. So a node docked in the
+    /// Contract Builder loses its outgoing arrows, as nodes docked to Start do in the stock editor.
+    /// Contract Settings is put back on the Start node if it's dragged away.
+    /// </summary>
+    [HarmonyPatch(typeof(MEGUINode), "CheckDockStatus")]
+    internal static class CheckDockStatusPatch
+    {
+        private static readonly System.Reflection.MethodInfo RemoveOutputs = AccessTools.Method(typeof(MEGUINode), "RemoveOutputConnections");
+        private static readonly System.Reflection.MethodInfo ShowOutputButton = AccessTools.Method(typeof(MEGUINode), "ShowOutputConnectorButton");
+
+        private static void Postfix(MEGUINode __instance)
+        {
+            if (!ContractBuilderMode.Active || __instance == null || __instance.Node == null) return;
+            try
+            {
+                var node = __instance.Node;
+                if (DockingRules.KindOf(node) == DockingRules.Kind.Settings && !node.IsDocked)
+                {
+                    var start = node.mission != null ? node.mission.startNode : null;
+                    if (start != null && start.guiNode != null)
+                    {
+                        __instance.DockNode(start.guiNode);
+                        ContractBuilderMode.Log("Contract Settings always stays docked to the Start node.");
+                    }
+                    return;
+                }
+                if (node.IsDocked)
+                {
+                    if (RemoveOutputs != null) RemoveOutputs.Invoke(__instance, null);
+                    if (ShowOutputButton != null) ShowOutputButton.Invoke(__instance, new object[] { false });
+                }
+            }
+            catch (Exception e)
+            {
+                ContractBuilderMode.LogWarning("Couldn't finish docking the node: " + e.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The node list's search box searches every node the Mission Builder knows, including ones a contract can't use,
+    /// so it's hidden in the Contract Builder. The categories list every node that can be used.
+    /// </summary>
+    [HarmonyPatch(typeof(MENodeCategorizer), "Start")]
+    internal static class HideNodeSearchPatch
+    {
+        private static readonly System.Reflection.FieldInfo SearchField = AccessTools.Field(typeof(MENodeCategorizer), "searchField");
+
+        private static void Postfix(MENodeCategorizer __instance)
+        {
+            if (!ContractBuilderMode.Active || SearchField == null) return;
+            try
+            {
+                var field = SearchField.GetValue(__instance) as Component;
+                if (field == null) return;
+                field.gameObject.SetActive(false);
+                // Its frame (with the magnifying glass) goes too, as long as it holds nothing else.
+                var parent = field.transform.parent;
+                if (parent != null && parent != __instance.transform && parent.childCount <= 2 &&
+                    parent.name.IndexOf("search", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    parent.gameObject.SetActive(false);
+                }
+            }
+            catch (Exception e)
+            {
+                ContractBuilderMode.LogWarning("Couldn't hide the node search box: " + e.Message);
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(MENodeCategorizer), "SearchStart")]
+    internal static class NoNodeSearchPatch
+    {
+        private static bool Prefix() { return !ContractBuilderMode.Active; }
+    }
+}
+
+namespace ContractBuilder
+{
+    /// <summary>
+    /// The editor's single-line text boxes cut long text off with "..." instead of scrolling, so you can't see the end of
+    /// what you're typing. In the Contract Builder they scroll like ordinary text boxes: the text isn't cut off, and the
+    /// box's viewport clips it.
+    /// </summary>
+    [HarmonyPatch(typeof(MEGUIParameterInputField), "Setup")]
+    internal static class ScrollingInputFieldPatch
+    {
+        private static void Postfix(MEGUIParameterInputField __instance)
+        {
+            if (!ContractBuilderMode.Active || __instance == null) return;
+            try
+            {
+                var input = __instance.inputField;
+                if (input == null || input.textComponent == null) return;
+                var text = input.textComponent;
+                var box = input.transform as RectTransform;
+                // The text must sit inside the box for the box to clip it; otherwise keep the stock "..." behaviour.
+                if (box == null || !text.rectTransform.IsChildOf(box) || text.rectTransform == box) return;
+
+                // The viewport the text scrolls in: the input field's own one if it's inside the box, else the text's
+                // parent if that's inside the box, else the box itself.
+                var viewport = input.textViewport;
+                if (viewport == null || viewport == text.rectTransform || !viewport.IsChildOf(box))
+                {
+                    viewport = text.rectTransform.parent as RectTransform;
+                    if (viewport == null || !viewport.IsChildOf(box)) viewport = box;
+                    input.textViewport = viewport;
+                }
+
+                // Clip to the viewport and to the box, so nothing is drawn outside the box whatever the layout.
+                Clip(viewport);
+                if (viewport != box) Clip(box);
+
+                text.enableWordWrapping = false;
+                text.overflowMode = TMPro.TextOverflowModes.Overflow;
+            }
+            catch (Exception e)
+            {
+                ContractBuilderMode.LogWarning("Couldn't make a text box scroll: " + e.Message);
+            }
+        }
+
+        private static void Clip(RectTransform rect)
+        {
+            var mask = rect.GetComponent<UnityEngine.UI.RectMask2D>();
+            if (mask == null) mask = rect.gameObject.AddComponent<UnityEngine.UI.RectMask2D>();
+            mask.enabled = true;
+        }
+    }
+
+    /// <summary>
+    /// Tooltips are as wide as their text, so long ones run off the screen. In the Contract Builder a tooltip wider than
+    /// MaxWidth wraps onto several lines instead.
+    /// </summary>
+    [HarmonyPatch(typeof(KSP.UI.TooltipTypes.TooltipController_Text), "OnTooltipSpawned")]
+    internal static class WrapTooltipPatch
+    {
+        private const float MaxWidth = 420f;
+        private static readonly System.Reflection.FieldInfo InstanceField =
+            AccessTools.Field(typeof(KSP.UI.TooltipTypes.TooltipController_Text), "tooltipInstance");
+
+        private static void Postfix(KSP.UI.TooltipTypes.TooltipController_Text __instance)
+        {
+            if (!ContractBuilderMode.Active || __instance == null || InstanceField == null) return;
+            try
+            {
+                var tooltip = InstanceField.GetValue(__instance) as KSP.UI.TooltipTypes.Tooltip_Text;
+                if (tooltip == null || tooltip.label == null) return;
+                var label = tooltip.label;
+
+                float width = label.GetPreferredValues(label.text ?? "", float.PositiveInfinity, float.PositiveInfinity).x;
+                var layout = label.GetComponent<UnityEngine.UI.LayoutElement>();
+                if (width <= MaxWidth)
+                {
+                    // Tooltip objects can be reused: undo the wrapping a previous long tooltip set up.
+                    if (layout != null && Mathf.Approximately(layout.preferredWidth, MaxWidth)) layout.preferredWidth = -1f;
+                    return;
+                }
+
+                label.enableWordWrapping = true;
+                if (layout == null) layout = label.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
+                layout.preferredWidth = MaxWidth;
+
+                // The label may size itself (ContentSizeFitter) or be sized by the tooltip's layout group; either way the
+                // LayoutElement's width now wins over the text's one-line width. If the label is sized by hand, set it.
+                var fitter = label.GetComponent<UnityEngine.UI.ContentSizeFitter>();
+                if (fitter == null || fitter.horizontalFit != UnityEngine.UI.ContentSizeFitter.FitMode.PreferredSize)
+                {
+                    label.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, MaxWidth);
+                }
+
+                var root = tooltip.transform as RectTransform;
+                if (root != null) UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(root);
+            }
+            catch (Exception e)
+            {
+                ContractBuilderMode.LogWarning("Couldn't wrap a tooltip: " + e.Message);
+            }
         }
     }
 }

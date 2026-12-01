@@ -131,6 +131,9 @@ namespace ContractBuilder.Nodes
         [MEGUI_InputField(guiName = "Max. at once (0 = no limit)", Tooltip = "How many contracts of the whole group can be offered or active at the same time.", ContentType = MEGUI_Control.InputContentType.IntegerNumber, resetValue = "0")]
         public int maxSimultaneous = 0;
 
+        [MEGUI_InputField(guiName = "Folder in GameData", Tooltip = "Where the group's contracts are exported, inside GameData (e.g. MyContractPack/Contracts). Each contract gets its own folder in it, and the group file goes there too. Use your pack's own folder when you plan to share the contracts, and keep this layout when you do: vessels spawned by the contract are found by their path. Default: ContractBuilder/Contracts.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "ContractBuilder/Contracts")]
+        public string exportFolder = "ContractBuilder/Contracts";
+
         public override void Awake() { base.Awake(); title = "Contract Group"; }
         public override string GetInfo() { return "The contract group this contract belongs to. Share the group's file along with the contract."; }
 
@@ -142,11 +145,13 @@ namespace ContractBuilder.Nodes
             node.AddValue("agent", agent ?? "");
             node.AddValue("maxCompletions", maxCompletions.ToString(CultureInfo.InvariantCulture));
             node.AddValue("maxSimultaneous", maxSimultaneous.ToString(CultureInfo.InvariantCulture));
+            node.AddValue("exportFolder", exportFolder ?? "");
         }
 
         public override void Load(ConfigNode node)
         {
             base.Load(node);
+            ReadText(node, "exportFolder", ref exportFolder);
             ReadText(node, "groupName", ref groupName);
             ReadText(node, "displayName", ref displayName);
             ReadText(node, "agent", ref agent);

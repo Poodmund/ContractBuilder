@@ -165,6 +165,47 @@ namespace ContractBuilder.Core
             return g;
         }
 
+        /// <summary>The default folder in GameData that contracts are exported to.</summary>
+        public const string DefaultExportFolder = "ContractBuilder/Contracts";
+
+        /// <summary>
+        /// The folder in GameData a Contract Group node exports its contracts to ("Folder in GameData"), as a
+        /// GameData-relative path with forward slashes and no leading or trailing slash. The default folder when the
+        /// field is empty or there's no node. Returns null and sets error if the path can't be used.
+        /// </summary>
+        public static string ExportFolder(CfgNode groupModule, out string error)
+        {
+            error = null;
+            string folder = groupModule != null ? (groupModule.GetValue("exportFolder") ?? "").Trim() : "";
+            folder = folder.Replace('\\', '/').Trim('/');
+            if (folder.StartsWith("GameData/", StringComparison.OrdinalIgnoreCase)) folder = folder.Substring("GameData/".Length).Trim('/');
+            if (folder.Length == 0) return DefaultExportFolder;
+            foreach (string part in folder.Split('/'))
+            {
+                if (part.Length == 0 || part == "." || part == "..")
+                {
+                    error = "Contract Group: 'Folder in GameData' must be a folder inside GameData, like MyContractPack/Contracts.";
+                    return null;
+                }
+                foreach (char c in part)
+                {
+                    if (!(char.IsLetterOrDigit(c) || c == '_' || c == '-' || c == '.' || c == ' '))
+                    {
+                        error = "Contract Group: 'Folder in GameData' can only use letters, digits, spaces, _ - . and / " +
+                                "(e.g. MyContractPack/Contracts).";
+                        return null;
+                    }
+                }
+            }
+            string top = folder.Split('/')[0];
+            if (top.Equals("Squad", StringComparison.OrdinalIgnoreCase) || top.Equals("SquadExpansion", StringComparison.OrdinalIgnoreCase))
+            {
+                error = "Contract Group: export to your own folder in GameData, not the game's " + top + " folder.";
+                return null;
+            }
+            return folder;
+        }
+
         private static string Text(CfgNode m, string key)
         {
             string s = CfgNode.SanitizeText(m.GetValue(key, ""));

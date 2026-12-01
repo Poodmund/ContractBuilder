@@ -174,10 +174,10 @@ namespace ContractBuilder.Nodes
         [MEGUI_Dropdown(guiName = "Biome", canBePinned = false, SetDropDownItems = "BiomeVariableItems", Tooltip = "Science and situation objectives must happen in this biome variable's biome.", resetValue = "")]
         public string biomeVariable = "";
 
-        [MEGUI_Dropdown(guiName = "Latitude", canBePinned = false, SetDropDownItems = "NumberVariableItems", Tooltip = "Go To, Fly Through and landed Spawn Kerbal nodes: use this Number variable as the latitude (degrees).", resetValue = "")]
+        [MEGUI_Dropdown(guiName = "Latitude", canBePinned = false, SetDropDownItems = "NumberVariableItems", Tooltip = "Go To, Fly Through, and landed Spawn Kerbal and Spawn Vessel nodes: use this Number variable as the latitude (degrees).", resetValue = "")]
         public string latitudeVariable = "";
 
-        [MEGUI_Dropdown(guiName = "Longitude", canBePinned = false, SetDropDownItems = "NumberVariableItems", Tooltip = "Go To, Fly Through and landed Spawn Kerbal nodes: use this Number variable as the longitude (degrees).", resetValue = "")]
+        [MEGUI_Dropdown(guiName = "Longitude", canBePinned = false, SetDropDownItems = "NumberVariableItems", Tooltip = "Go To, Fly Through, and landed Spawn Kerbal and Spawn Vessel nodes: use this Number variable as the longitude (degrees).", resetValue = "")]
         public string longitudeVariable = "";
 
         public List<MEGUIDropDownItem> NumberVariableItems()

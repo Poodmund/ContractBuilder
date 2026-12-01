@@ -20,8 +20,13 @@ namespace ContractBuilder.Core
         /// <summary>The CONTRACT_TYPE node. Null when the export is blocked.</summary>
         public CfgNode ContractType;
         public string ContractName;
-        /// <summary>Folder name (inside ExportOptions.GameDataFolder) the contract should live in.</summary>
+        /// <summary>Folder name (inside GameDataFolder) the contract should live in.</summary>
         public string FolderName;
+        /// <summary>
+        /// The GameData-relative folder the contract is exported to (from the Contract Group node's "Folder in
+        /// GameData", or ExportOptions.GameDataFolder).
+        /// </summary>
+        public string GameDataFolder;
         public readonly List<CraftCopy> Crafts = new List<CraftCopy>();
 
         /// <summary>Mods the contract needs ("SCANsat") or must not have ("!RemoteTech"); see ModDependencies.</summary>
@@ -459,6 +464,15 @@ namespace ContractBuilder.Core
             result.Group = ContractNodes.BuildGroup(groupModule, options.GroupName, out groupError);
             if (result.Group == null) report.Error(groupNode, groupError);
             else options.GroupName = result.GroupName;
+
+            if (groupModule != null)
+            {
+                string folderError;
+                string folder = ContractNodes.ExportFolder(groupModule, out folderError);
+                if (folder == null) report.Error(groupNode, folderError);
+                else options.GameDataFolder = folder;
+            }
+            result.GameDataFolder = options.GameDataFolder;
         }
 
         private void ReadContractVessel(MissionNode node, CfgNode action)
@@ -639,7 +653,7 @@ namespace ContractBuilder.Core
         /// <summary>
         /// Use Variables nodes docked onto a node make it use variables instead of its fixed settings: an objective's
         /// parameters a body variable (targetBody) and/or a biome variable (biome); a waypoint (Go To, Fly Through) or
-        /// a landed Spawn Kerbal a latitude and longitude variable.
+        /// a landed Spawn Kerbal or Spawn Vessel a latitude and longitude variable.
         /// </summary>
         private void ApplyAllUseVariables()
         {
@@ -670,7 +684,8 @@ namespace ContractBuilder.Core
                         if (!locationRefs.TryGetValue(target.Id, out places) || places.Count == 0)
                         {
                             report.Warn(node, "'" + target.DisplayName + "' has no position that Use Variables could replace " +
-                                              "(latitude and longitude work with Go To, Fly Through and landed Spawn Kerbal nodes).");
+                                              "(latitude and longitude work with Go To, Fly Through, and landed Spawn Kerbal and " +
+                                              "Spawn Vessel nodes).");
                         }
                         else
                         {
@@ -1373,8 +1388,8 @@ namespace ContractBuilder.Core
 
                 if (docked && node.HasTests && parent != null && !parent.IsStart && !OnlyDroppedOrNeverTrue(node))
                 {
-                    report.Error(node, "Test nodes docked to another node (here: '" + parent.DisplayName +
-                                       "') aren't supported yet. Connect it with an arrow instead.");
+                    report.Error(node, "This objective is docked onto '" + parent.DisplayName + "'. Objectives can't be " +
+                                       "docked in a contract: drag it off and connect it with an arrow instead.");
                 }
             }
 
@@ -2674,7 +2689,14 @@ namespace ContractBuilder.Core
                     var p = NewParameter("Timer", node.DisplayName);
                     p.AddValue("duration", FormatDays(days));
                     p.AddValue("timerType", t.GetValue("start", "ContractAccepted") == "NextLaunch" ? "NEXT_LAUNCH" : "CONTRACT_ACCEPTANCE");
-                    p.AddValue("failContract", t.GetBool("failContract", true));
+                    // Always fails the contract: an expired Timer with failContract = false can't be completed, so the
+                    // contract could never be completed either. Projects made before the option was removed may have it off.
+                    p.AddValue("failContract", true);
+                    if (!t.GetBool("failContract", true))
+                    {
+                        report.Warn(node, "Countdown: running out of time now always fails the contract (the option to only fail " +
+                                          "this objective was removed, because the contract could then never be completed).");
+                    }
                     m.Params.Add(p);
                     m.Vessel = new VesselRef { Kind = VesselKind.None };
                     return m;
@@ -3639,6 +3661,7 @@ namespace ContractBuilder.Core
                 v.AddValue("targetBody", body);
                 v.AddValue("lat", gp.GetDouble("lat"));
                 v.AddValue("lon", gp.GetDouble("lon"));
+                AddLocationRef(node, v, "lat", "lon");
             }
             else
             {

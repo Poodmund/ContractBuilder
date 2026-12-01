@@ -16,12 +16,29 @@ The editor's graph works the way it does in the Mission Builder: a state machine
 | Catch-all node leading to Fail | Contract-wide failure parameter |
 | Node with no tests (actions only) | No parameter; its actions fire when the previous step completes |
 | Start node / action nodes docked to Start | Actions fire on contract acceptance |
-| Objective nodes with no arrows in or out (not docked, or docked to Start) | Each becomes its own top-level `PARAMETER`, active from acceptance and completable at any time, by any vessel |
+| Action nodes docked onto an objective | Actions fire when that objective is completed (`PARAMETER_COMPLETED`), like actions connected after it |
+| Objective nodes with no arrows in or out | Each becomes its own top-level `PARAMETER`, active from acceptance and completable at any time, by any vessel |
 | Success End node | Contract completes; its messages show on success |
 
 In a `Sequence`, every step but the last gets `disableOnStateChange = true`: as in the Mission Builder, a step once passed stays passed (landing and then taking off to fly home doesn't undo the landing). Objective Options' `Keep updating` turns this off for a step.
 
 Vessels: tests on the player's own vessel are grouped in a `VesselParameterGroup`. The first one defines `PlayerVessel`; later ones refer to it. Spawned vessels are referred to by their name.
+
+### Docking
+
+The Contract Builder replaces the editor's docking rules (Harmony patches on `MEGUINode.CanDock`, `WillDock` and `CheckDockStatus`) with ones that match what the exporter understands:
+
+| Node dragged | Can dock onto |
+|---|---|
+| Contract Settings | Start only; it's put back on Start if dragged away |
+| Contract Group | Start only |
+| Spawn Vessel, Spawn Kerbal | Start (as in the stock editor) |
+| Action nodes | Start (fire on acceptance) or an objective (fire when it's completed) |
+| Objective Options | An objective |
+| Use Variables | An objective, Spawn Vessel or Spawn Kerbal |
+| Everything else, including objectives and the stock "logic" tests (Reach Altitude, Crew Count, Always True, Time Since Node...) | Nothing |
+
+As in the stock editor, nothing docks onto a node that is itself docked. A node docked in the Contract Builder loses its outgoing arrows. The node list's search box is hidden, because it searched every Mission Builder node.
 
 ## Tests
 
@@ -30,7 +47,7 @@ Nodes marked dropped or blocked below are hidden in the Contract Builder's sideb
 | Stock test node | Exported as | Notes |
 |---|---|---|
 | Landed / Splashed / Flying | `ReachState` situation | Any, body, biome, or area (area adds a waypoint + `VisitWaypoint`). Launch site option not yet supported. |
-| Orbit | `Orbit` | Ap/Pe/inclination ranges derived from the accuracy %. Approximate. |
+| Orbit (shown as "Specific Orbit") | `Orbit` | Ap/Pe/inclination ranges derived from the accuracy %. Approximate. |
 | SOI Reached | `ReachState` targetBody | |
 | Science Experiment | `CollectScience` | "Received" → recoveryMethod RecoverOrTransmit |
 | Crew Count | `HasCrew` | |
@@ -45,7 +62,7 @@ Nodes marked dropped or blocked below are hidden in the Contract Builder's sideb
 | Go To | `WAYPOINT` (altitude 0) + `VisitWaypoint` (`horizontalDistance` = the area's radius) + `ReachState` LANDED/SPLASHED (with `maxSpeed` unless the speed check is off) | |
 | Fly Through | `WAYPOINT` at the volume's centre + `VisitWaypoint` (`distance` = radius) | Altitude converted to height above the terrain; a cone becomes a sphere around its centre |
 | Docking (docked) | `Docking` | |
-| Vessel Destroyed | failure only → `VesselNotDestroyed` | |
+| Vessel Destroyed (shown as "Vessel Lost (Fail)") | failure only → `VesselNotDestroyed` | |
 | Kerbal Killed | failure only → `KerbalDeaths` | |
 | Always True | removed (passes immediately) | |
 | Always False | branch removed | |
@@ -69,7 +86,7 @@ As for tests, dropped or blocked action nodes are hidden in the Contract Builder
 ## Known limitations (v0.1)
 
 - Loops in the graph block export (contracts can't repeat objectives).
-- Test nodes docked to nodes other than Start block export (unless they are score-only).
+- Objective nodes docked onto other nodes block export (unless they are score-only). The Contract Builder's editor doesn't let objectives dock; they only turn up in projects made in the Mission Builder or with an earlier version.
 - Failure branches must be a single failure test followed only by action nodes.
 - Contract-wide failure conditions (vessel destroyed, Kerbal killed) apply from acceptance,
   even if in the graph they only hang off a later step.
@@ -87,7 +104,7 @@ Arrows out of a logic-group node start branches; every branch must lead to the s
 | At Least N | `AtLeast` with `count` | N branches, in any order. N must be 1 to the number of branches |
 | At Most N | `AtMost` with `count` | A limit, not a step: counts as done at once, so the join follows straight away; completing more than N branches fails the contract. 0 = none may happen (like CC's `None`). Always any vessel |
 
-- Same vessel for all (default; All Of, Any Of, At Least N): the group is wrapped in one `VesselParameterGroup` (defining or reusing the player's vessel), so one vessel must complete the branches, e.g. a Grand Tour, and later steps continue with it. For All Of the vessel group itself is the "all".
+- Same vessel for all (default; All Of, Any Of, At Least N): the group is wrapped in one `VesselParameterGroup` (defining or reusing the player's vessel), so one vessel must complete the branches, e.g. a Grand Tour. Later objectives that pick "your vessel" (a player-built Spawn Vessel) refer to it; objectives on Active Vessel after the group can be done by any vessel. For All Of the vessel group itself is the "all".
 - Off: each branch can be completed by any vessel.
 - Text in the contract replaces the group's default line.
 
@@ -134,15 +151,15 @@ A Contract Variable node becomes a `DATA` node (or `DATA_EXPAND` for "One contra
 | --- | --- |
 | Preset (body) | An expression from the player's progress, e.g. `OrbitedBodies().Where(cb => cb.HasSurface() && !cb.HaveLandedOn()).Random()`, `ReachedBodies().Where(cb => !cb.IsSun() && !cb.HaveOrbited()).Random()`, `NextUnreachedBodies(1).Random()`, `HomeWorld().Children().Random()` |
 | Preset (biome) | `@/body.Biomes().Where(bi => bi.RemainingScience() > 0).Random()`, `@/body.Biomes().Random()` or `MainKSCBiomes().Random()`. A fixed body goes into a hidden helper variable (`<name>_fixedBody`). |
-| One of | `[ a, b, c ].Random()` |
+| One of | `[ a, b, c ].Random()` (`.SelectUnique()` with Repeat values set) |
 | One contract each | `DATA_EXPAND { type = ...; name = [ a, b, c ] }`: one contract per value, named `CB_<Name>.<value>` |
 | Range | `Random(min, max)` (whole numbers for Whole Number) |
 | Fixed / Expression | The value, or the expression as typed |
 
-Every `DATA` variable has `requiredValue = true` (the contract isn't offered if there's no value, e.g. no body left to land on) and is `hidden` unless it has requirement text (then it shows as a requirement with that `title`). "Repeat values" sets `uniquenessCheck` (`CONTRACT_ACTIVE` or `CONTRACT_ALL`).
+Every `DATA` variable has `requiredValue = true` (the contract isn't offered if there's no value, e.g. no body left to land on) and is `hidden` unless it has requirement text (then it shows as a requirement with that `title`). "Repeat values" sets `uniquenessCheck` (`CONTRACT_ACTIVE` or `CONTRACT_ALL`), and presets and "One of" lists then end in `.SelectUnique()` instead of `.Random()`, as Contract Configurator recommends with a uniqueness check.
 
 - Body variables are listed as "Variable: name" in the Contract Builder's own body dropdowns (objectives, requirements, Contract Settings' target body). The export can't check the body's size, so Orbit Slot needs a fixed body; situations that need an atmosphere or ocean are left for Contract Configurator to check.
-- Use Variables, docked onto an objective node, replaces `targetBody` in its parameters with a body variable, and sets `biome` on its `CollectScience`/`ReachState` parameters to a biome variable. This is how stock nodes (Landed, Orbit, Science Experiment, SOI...) use variables. Docked onto a Go To, Fly Through or landed Spawn Kerbal node, it sets the waypoint's `latitude`/`longitude` (or the Kerbal's `lat`/`lon`) to Number variables, e.g. `Random(-1, 5)` for a random spot within a few km of a site. (Fly Through's height above the terrain is worked out at its fixed spot.)
+- Use Variables, docked onto an objective node, replaces `targetBody` in its parameters with a body variable, and sets `biome` on its `CollectScience`/`ReachState` parameters to a biome variable. This is how stock nodes (Landed, Orbit, Science Experiment, SOI...) use variables. Docked onto a Go To, Fly Through, or landed Spawn Kerbal or Spawn Vessel node, it sets the waypoint's `latitude`/`longitude` (or the Kerbal's or vessel's `lat`/`lon`) to Number variables, e.g. `Random(-1, 5)` for a random spot within a few km of a site. (Fly Through's height above the terrain is worked out at its fixed spot.)
 - Any `@/name` in the contract that isn't a variable stops the export.
 - Generic title and description. When the title or description uses a variable that's only worked out when the contract is offered, Contract Configurator also needs `genericTitle` / `genericDescription` without it (shown, for example, in Mission Control's list of contracts you can't take yet); without them the contract doesn't load. Contract Settings has optional Generic title / Generic description fields; if they're empty, the export makes them from the title and description, replacing each such `@/name` with the variable's "Wording when unknown" (default "a celestial body", "a biome", "a set amount", "a set value"). "One contract each" variables are fixed per contract, so they stay.
 
@@ -156,7 +173,7 @@ Counters are Contract Configurator's persistent data: one value per name, shared
 
 ## Contract Builder nodes (Contract category)
 
-Contract Group sets the contract's `group` and writes the `CONTRACT_GROUP` to `CB_Group_<name>.cfg` (`name`, `displayName`, `minVersion = 2.0.0`, `agent`, and `maxCompletions` / `maxSimultaneous` when set). Without one, the contract is in the default `ContractBuilder` group (`CB_ContractGroup.cfg`). The last export using a group sets its display name, agency and limits.
+Contract Group sets the contract's `group` and writes the `CONTRACT_GROUP` to `CB_Group_<name>.cfg` (`name`, `displayName`, `minVersion = 2.0.0`, `agent`, and `maxCompletions` / `maxSimultaneous` when set). Without one, the contract is in the default `ContractBuilder` group (`CB_ContractGroup.cfg`). The last export using a group sets its display name, agency and limits. Its "Folder in GameData" (`exportFolder`, default `ContractBuilder/Contracts`) is where the contract folders and the group file are written, and Spawn Vessel `craftURL`s are built from it. When it isn't the default, the export warns about an older copy of the contract or group file left in the default folder (nothing is deleted).
 
 These aren't objectives. They can sit anywhere on the canvas, connected or not.
 
@@ -212,7 +229,7 @@ These sit in the stock Vessel, Kerbal, Location, Resources and Utility categorie
 | Not That Vessel | `IsNotVessel` (`vessel`) |
 | Orbital Survey | `PerformOrbitalSurvey` (`targetBody`) |
 | Destroy Target | `TargetDestroyed` (`vessel`, a vessel the contract spawns) |
-| Countdown | `Timer` (`duration`, `timerType`, `failContract`) - leave unconnected |
+| Countdown | `Timer` (`duration`, `timerType`, `failContract = true`) - leave unconnected. Always fails the contract: a Timer with `failContract = false` can't be completed once it expires, so the contract couldn't be either. Older projects with the option off export with a warning. |
 | Mission Clock | `MissionTimer` (`startCriteria`, `endCriteria`) - leave unconnected |
 | Carry Passengers | `BEHAVIOUR SpawnPassengers` (`count`, `kerbalType`, `experienceTrait`, `passengerName`, `removePassengers`) + `PARAMETER HasPassengers` (`index`, `count`) |
 | Reach Generated Orbit | `RANDOM_ORBIT` in a shared `BEHAVIOUR OrbitGenerator` (`type`, `targetBody`, factors, `eccentricity`, `deviationWindow`) + `PARAMETER ReachSpecificOrbit` (`index`) |
@@ -256,9 +273,7 @@ A contract that uses them is exported as `CONTRACT_TYPE:NEEDS[SCANsat]` (or `Rem
 
 Scan types are SCANsat's own names: AltimetryLoRes, AltimetryHiRes, Biome, Anomaly, AnomalyDetail, VisualLoRes, VisualHiRes, ResourceLoRes, ResourceHiRes.
 
-- Vessel Has Antenna and RemoteTech: with RemoteTech installed, Contract Configurator replaces its (CommNet) `HasAntenna` with RemoteTech's, which has different fields. So a contract using the stock
-- Vessel Has Antenna node is exported with `NEEDS[!RemoteTech]` (only loaded without RemoteTech), one using
-- RemoteTech: Has Antenna with `NEEDS[RemoteTech]`; a contract can't use both.
+Vessel Has Antenna and RemoteTech: with RemoteTech installed, Contract Configurator replaces its (CommNet) `HasAntenna` with RemoteTech's, which has different fields. So a contract using the stock Vessel Has Antenna node is exported with `NEEDS[!RemoteTech]` (only loaded without RemoteTech), one using RemoteTech: Has Antenna with `NEEDS[RemoteTech]`; a contract can't use both.
 
 ## Kerbalism (Kerbalism category)
 

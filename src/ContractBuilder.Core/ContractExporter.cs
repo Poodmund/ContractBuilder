@@ -14,14 +14,17 @@ namespace ContractBuilder.Core
 
         /// <summary>
         /// Converts the mission and, if nothing blocks it, writes
-        /// &lt;contractsRoot&gt;/&lt;FolderName&gt;/&lt;FolderName&gt;.cfg plus any craft files.
+        /// &lt;gameDataPath&gt;/&lt;GameDataFolder&gt;/&lt;FolderName&gt;/&lt;FolderName&gt;.cfg plus any craft files, where
+        /// GameDataFolder comes from the Contract Group node (default ContractBuilder/Contracts).
         /// An export-report.txt is written next to it. Nothing is written when the export is blocked.
         /// </summary>
-        public static ExportResult Export(MissionFile mission, ExportOptions options, string contractsRoot)
+        public static ExportResult Export(MissionFile mission, ExportOptions options, string gameDataPath)
         {
             var result = MissionConverter.Convert(mission, options);
             if (result.Success)
             {
+                string contractsRoot = ContractsRoot(gameDataPath, result);
+                WarnAboutOldCopies(gameDataPath, result);
                 Directory.CreateDirectory(contractsRoot);
                 string folder = Path.Combine(contractsRoot, result.FolderName);
                 Directory.CreateDirectory(folder);
@@ -36,6 +39,37 @@ namespace ContractBuilder.Core
                 EnsureGroupFile(contractsRoot, result.Group);
             }
             return result;
+        }
+
+        /// <summary>The folder the contract's folder and its group file are written to.</summary>
+        public static string ContractsRoot(string gameDataPath, ExportResult result)
+        {
+            string relative = result.GameDataFolder ?? ContractNodes.DefaultExportFolder;
+            return Path.Combine(gameDataPath, relative.Replace('/', Path.DirectorySeparatorChar));
+        }
+
+        /// <summary>
+        /// When a contract is exported somewhere other than the default folder, an earlier export of it (or of its
+        /// group) may still be in the default folder. KSP would load both, so the player is told to delete the old one.
+        /// Nothing is deleted here.
+        /// </summary>
+        private static void WarnAboutOldCopies(string gameDataPath, ExportResult result)
+        {
+            if (string.Equals(result.GameDataFolder ?? ContractNodes.DefaultExportFolder, ContractNodes.DefaultExportFolder,
+                              StringComparison.OrdinalIgnoreCase)) return;
+            string defaultRoot = Path.Combine(gameDataPath, ContractNodes.DefaultExportFolder.Replace('/', Path.DirectorySeparatorChar));
+            string oldFolder = Path.Combine(defaultRoot, result.FolderName);
+            if (Directory.Exists(oldFolder))
+            {
+                result.Report.Warn(null, "An earlier export of this contract is still in GameData/" + ContractNodes.DefaultExportFolder +
+                                         "/" + result.FolderName + ". Delete that folder, or KSP will load the contract twice.");
+            }
+            string groupName = result.GroupName;
+            if (groupName != null && groupName != DefaultGroupName && File.Exists(Path.Combine(defaultRoot, GroupFileFor(groupName))))
+            {
+                result.Report.Warn(null, "An earlier copy of the group file " + GroupFileFor(groupName) + " is still in GameData/" +
+                                         ContractNodes.DefaultExportFolder + ". Delete it, or KSP will load the group twice.");
+            }
         }
 
         /// <summary>

@@ -356,9 +356,6 @@ namespace ContractBuilder.Nodes
         [MEGUI_Dropdown(guiName = "Starts", canBePinned = false, resetValue = "ContractAccepted")]
         public CountdownStart start = CountdownStart.ContractAccepted;
 
-        [MEGUI_Checkbox(guiName = "Running out fails the contract", Tooltip = "Off: only this objective fails.", resetValue = "true")]
-        public bool failContract = true;
-
         protected override string NodeTitle { get { return "Countdown"; } }
         public override string GetInfo() { return "A countdown: the other objectives must be done before it runs out. Leave it unconnected."; }
 
@@ -367,7 +364,6 @@ namespace ContractBuilder.Nodes
             base.Save(node);
             node.AddValue("days", Num.S(days));
             node.AddValue("start", start.ToString());
-            node.AddValue("failContract", failContract);
         }
 
         public override void Load(ConfigNode node)
@@ -375,7 +371,6 @@ namespace ContractBuilder.Nodes
             base.Load(node);
             Num.Read(node, "days", ref days);
             node.TryGetEnum<CountdownStart>("start", ref start, CountdownStart.ContractAccepted);
-            node.TryGetValue("failContract", ref failContract);
         }
     }
 
