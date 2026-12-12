@@ -19,12 +19,6 @@ namespace ContractBuilder
             get { return Path.Combine(KSPUtil.ApplicationRootPath, "GameData"); }
         }
 
-        /// <summary>The default export folder (a Contract Group node can choose another one).</summary>
-        public static string ContractsPath
-        {
-            get { return Path.Combine(KSPUtil.ApplicationRootPath, "GameData/ContractBuilder/Contracts"); }
-        }
-
         public static Mission CurrentMission
         {
             get { return MissionEditorLogic.Instance != null ? MissionEditorLogic.Instance.EditorMission : null; }

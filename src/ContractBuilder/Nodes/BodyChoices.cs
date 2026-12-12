@@ -36,5 +36,13 @@ namespace ContractBuilder.Nodes
             list.AddRange(EditorVariables.Items(VariableType.Body, false));
             return list;
         }
+
+        /// <summary>"Any" (no value, saved as empty), then the bodies and body variables.</summary>
+        public static List<MEGUIDropDownItem> ItemsWithAny()
+        {
+            var list = new List<MEGUIDropDownItem> { new MEGUIDropDownItem("Any", null, "Any") };
+            list.AddRange(Items(false));
+            return list;
+        }
     }
 }

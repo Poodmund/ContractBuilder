@@ -1413,7 +1413,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,0
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -1456,11 +1456,14 @@ MISSION
 					parametersDisplayedInSAP = autoAccept
 					parametersDisplayedInSAP = deadlineDays
 					parametersDisplayedInSAP = cancellable
+					parametersDisplayedInSAP = oneStepAtATime
 					parametersDisplayedInSAP = agent
 					parametersDisplayedInSAP = targetBody
 					parametersDisplayedInSAP = contractDescription
 					parametersDisplayedInSAP = genericTitle
 					parametersDisplayedInSAP = genericDescription
+					parametersDisplayedInSAP = subject
+					parametersDisplayedInSAP = topic
 					parametersDisplayedInSAP = synopsis
 					parametersDisplayedInSAP = completedMessage
 					parametersDisplayedInSAP = notes
@@ -1589,7 +1592,7 @@ MISSION
 		{
 			title = Temperature Reading
 			id = 384404c1-3548-4a87-89a0-b015574a9ba1
-			description = Check science experiment results
+			description = Run an experiment, optionally bring it home
 			category = ResourcesAndScience
 			showScreenMessage = False
 			msgTime = 5
@@ -1604,7 +1607,7 @@ MISSION
 			activateOnceOnly = True
 			activatedUT = 0
 			isLogicNode = False
-			basicNodeSource = ScienceExperiment
+			basicNodeSource = CollectScience
 			basicNodeIconURL = science-experiment
 			nodeColor = #C3F948
 			missionEndOptions = Success
@@ -1627,20 +1630,20 @@ MISSION
 					title = 
 					TESTMODULE
 					{
-						name = TestScienceExperiment
+						name = TestCBCollectScience
 						title = Temperature Reading
-						parametersDisplayedInSAP = experimentID
-						parametersDisplayedInSAP = experimentSituation
-						parametersDisplayedInSAP = DeployorReceived
-						experimentID = temperatureScan
-						experimentSituation = SrfLanded
-						testsSuccessful = False
-						DeployorReceived = Received
-						BIOMEDATA
-						{
-							bodyName = Kerbin
-							biomeName = Shores
-						}
+						parametersDisplayedInSAP = experiment
+						parametersDisplayedInSAP = body
+						parametersDisplayedInSAP = biome
+						parametersDisplayedInSAP = situation
+						parametersDisplayedInSAP = location
+						parametersDisplayedInSAP = data
+						experiment = temperatureScan
+						body = Kerbin
+						biome = Shores
+						situation = SrfLanded
+						location = Any
+						data = RecoverOrTransmit
 					}
 				}
 			}
@@ -1648,18 +1651,18 @@ MISSION
 			{
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = experimentID
+					module = TestCBCollectScience
+					parameter = experiment
 				}
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = experimentSituation
+					module = TestCBCollectScience
+					parameter = body
 				}
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = DeployorReceived
+					module = TestCBCollectScience
+					parameter = data
 				}
 			}
 			DOCKEDNODEIDS
@@ -1671,7 +1674,7 @@ MISSION
 		{
 			title = Pressure Reading
 			id = f6d17545-5141-4fff-8578-09c2f14263b8
-			description = Check science experiment results
+			description = Run an experiment, optionally bring it home
 			category = ResourcesAndScience
 			showScreenMessage = False
 			msgTime = 5
@@ -1686,7 +1689,7 @@ MISSION
 			activateOnceOnly = True
 			activatedUT = 0
 			isLogicNode = False
-			basicNodeSource = ScienceExperiment
+			basicNodeSource = CollectScience
 			basicNodeIconURL = science-experiment
 			nodeColor = #C3F948
 			missionEndOptions = Success
@@ -1709,20 +1712,20 @@ MISSION
 					title = 
 					TESTMODULE
 					{
-						name = TestScienceExperiment
+						name = TestCBCollectScience
 						title = Pressure Reading
-						parametersDisplayedInSAP = experimentID
-						parametersDisplayedInSAP = experimentSituation
-						parametersDisplayedInSAP = DeployorReceived
-						experimentID = barometerScan
-						experimentSituation = SrfLanded
-						testsSuccessful = False
-						DeployorReceived = Received
-						BIOMEDATA
-						{
-							bodyName = Kerbin
-							biomeName = Shores
-						}
+						parametersDisplayedInSAP = experiment
+						parametersDisplayedInSAP = body
+						parametersDisplayedInSAP = biome
+						parametersDisplayedInSAP = situation
+						parametersDisplayedInSAP = location
+						parametersDisplayedInSAP = data
+						experiment = barometerScan
+						body = Kerbin
+						biome = Shores
+						situation = SrfLanded
+						location = Any
+						data = RecoverOrTransmit
 					}
 				}
 			}
@@ -1730,18 +1733,18 @@ MISSION
 			{
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = experimentID
+					module = TestCBCollectScience
+					parameter = experiment
 				}
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = experimentSituation
+					module = TestCBCollectScience
+					parameter = body
 				}
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = DeployorReceived
+					module = TestCBCollectScience
+					parameter = data
 				}
 			}
 			DOCKEDNODEIDS
@@ -1753,7 +1756,7 @@ MISSION
 		{
 			title = Crew Report from the Air
 			id = 2b735d46-48e0-47d7-b72a-c8002f3f3aff
-			description = Check science experiment results
+			description = Run an experiment, optionally bring it home
 			category = ResourcesAndScience
 			showScreenMessage = False
 			msgTime = 5
@@ -1768,7 +1771,7 @@ MISSION
 			activateOnceOnly = True
 			activatedUT = 0
 			isLogicNode = False
-			basicNodeSource = ScienceExperiment
+			basicNodeSource = CollectScience
 			basicNodeIconURL = science-experiment
 			nodeColor = #C3F948
 			missionEndOptions = Success
@@ -1791,20 +1794,20 @@ MISSION
 					title = 
 					TESTMODULE
 					{
-						name = TestScienceExperiment
+						name = TestCBCollectScience
 						title = Crew Report from the Air
-						parametersDisplayedInSAP = experimentID
-						parametersDisplayedInSAP = experimentSituation
-						parametersDisplayedInSAP = DeployorReceived
-						experimentID = crewReport
-						experimentSituation = FlyingLow
-						testsSuccessful = False
-						DeployorReceived = Received
-						BIOMEDATA
-						{
-							bodyName = Kerbin
-							biomeName = Shores
-						}
+						parametersDisplayedInSAP = experiment
+						parametersDisplayedInSAP = body
+						parametersDisplayedInSAP = biome
+						parametersDisplayedInSAP = situation
+						parametersDisplayedInSAP = location
+						parametersDisplayedInSAP = data
+						experiment = crewReport
+						body = Kerbin
+						biome = Shores
+						situation = FlyingLow
+						location = Any
+						data = RecoverOrTransmit
 					}
 				}
 			}
@@ -1812,18 +1815,18 @@ MISSION
 			{
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = experimentID
+					module = TestCBCollectScience
+					parameter = experiment
 				}
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = experimentSituation
+					module = TestCBCollectScience
+					parameter = body
 				}
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = DeployorReceived
+					module = TestCBCollectScience
+					parameter = data
 				}
 			}
 			DOCKEDNODEIDS
@@ -1835,7 +1838,7 @@ MISSION
 		{
 			title = EVA Report on the Ground
 			id = c1ea0e94-edb3-410d-b1af-8998fbe04118
-			description = Check science experiment results
+			description = Run an experiment, optionally bring it home
 			category = ResourcesAndScience
 			showScreenMessage = False
 			msgTime = 5
@@ -1850,7 +1853,7 @@ MISSION
 			activateOnceOnly = True
 			activatedUT = 0
 			isLogicNode = False
-			basicNodeSource = ScienceExperiment
+			basicNodeSource = CollectScience
 			basicNodeIconURL = science-experiment
 			nodeColor = #C3F948
 			missionEndOptions = Success
@@ -1873,20 +1876,20 @@ MISSION
 					title = 
 					TESTMODULE
 					{
-						name = TestScienceExperiment
+						name = TestCBCollectScience
 						title = EVA Report on the Ground
-						parametersDisplayedInSAP = experimentID
-						parametersDisplayedInSAP = experimentSituation
-						parametersDisplayedInSAP = DeployorReceived
-						experimentID = evaReport
-						experimentSituation = SrfLanded
-						testsSuccessful = False
-						DeployorReceived = Received
-						BIOMEDATA
-						{
-							bodyName = Kerbin
-							biomeName = Shores
-						}
+						parametersDisplayedInSAP = experiment
+						parametersDisplayedInSAP = body
+						parametersDisplayedInSAP = biome
+						parametersDisplayedInSAP = situation
+						parametersDisplayedInSAP = location
+						parametersDisplayedInSAP = data
+						experiment = evaReport
+						body = Kerbin
+						biome = Shores
+						situation = SrfLanded
+						location = Any
+						data = RecoverOrTransmit
 					}
 				}
 			}
@@ -1894,18 +1897,18 @@ MISSION
 			{
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = experimentID
+					module = TestCBCollectScience
+					parameter = experiment
 				}
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = experimentSituation
+					module = TestCBCollectScience
+					parameter = body
 				}
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = DeployorReceived
+					module = TestCBCollectScience
+					parameter = data
 				}
 			}
 			DOCKEDNODEIDS
@@ -1918,12 +1921,12 @@ MISSION
 			title = Objective Options
 			id = 67f2f21d-25f5-4c18-9cfc-50dbab688da3
 			description = Text, rewards and flags for one objective
-			category = Contract
+			category = Utility
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = 600,-300
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -1934,7 +1937,7 @@ MISSION
 			isLogicNode = True
 			basicNodeSource = ObjectiveOptions
 			basicNodeIconURL = dialog-message
-			nodeColor = #7F7F7F
+			nodeColor = #F68834
 			dockParentNodeID = 384404c1-3548-4a87-89a0-b015574a9ba1
 			missionEndOptions = Success
 			TESTGROUPS
@@ -1963,6 +1966,13 @@ MISSION
 					parametersDisplayedInSAP = hideChildren
 					parametersDisplayedInSAP = lockWhenComplete
 					parametersDisplayedInSAP = completeInSequence
+					parametersDisplayedInSAP = hideVesselName
+					parametersDisplayedInSAP = dockedActionsWhen
+					parametersDisplayedInSAP = hiddenUntilNext
+					parametersDisplayedInSAP = invert
+					parametersDisplayedInSAP = timerWaitText
+					parametersDisplayedInSAP = timerCountingText
+					parametersDisplayedInSAP = timerDoneText
 					restartOnSceneLoad = False
 					isRunning = False
 					objectiveTitle = Temperature Reading in the Shores
@@ -2004,12 +2014,12 @@ MISSION
 			title = Objective Options
 			id = 2a292e58-a6ac-402a-ac2a-c2e4326b7302
 			description = Text, rewards and flags for one objective
-			category = Contract
+			category = Utility
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = 600,-100
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -2020,7 +2030,7 @@ MISSION
 			isLogicNode = True
 			basicNodeSource = ObjectiveOptions
 			basicNodeIconURL = dialog-message
-			nodeColor = #7F7F7F
+			nodeColor = #F68834
 			dockParentNodeID = f6d17545-5141-4fff-8578-09c2f14263b8
 			missionEndOptions = Success
 			TESTGROUPS
@@ -2049,6 +2059,13 @@ MISSION
 					parametersDisplayedInSAP = hideChildren
 					parametersDisplayedInSAP = lockWhenComplete
 					parametersDisplayedInSAP = completeInSequence
+					parametersDisplayedInSAP = hideVesselName
+					parametersDisplayedInSAP = dockedActionsWhen
+					parametersDisplayedInSAP = hiddenUntilNext
+					parametersDisplayedInSAP = invert
+					parametersDisplayedInSAP = timerWaitText
+					parametersDisplayedInSAP = timerCountingText
+					parametersDisplayedInSAP = timerDoneText
 					restartOnSceneLoad = False
 					isRunning = False
 					objectiveTitle = Pressure Reading in the Shores
@@ -2090,12 +2107,12 @@ MISSION
 			title = Objective Options
 			id = e4e144ce-90bd-4718-8b89-510c63680113
 			description = Text, rewards and flags for one objective
-			category = Contract
+			category = Utility
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = 600,100
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -2106,7 +2123,7 @@ MISSION
 			isLogicNode = True
 			basicNodeSource = ObjectiveOptions
 			basicNodeIconURL = dialog-message
-			nodeColor = #7F7F7F
+			nodeColor = #F68834
 			dockParentNodeID = 2b735d46-48e0-47d7-b72a-c8002f3f3aff
 			missionEndOptions = Success
 			TESTGROUPS
@@ -2135,6 +2152,13 @@ MISSION
 					parametersDisplayedInSAP = hideChildren
 					parametersDisplayedInSAP = lockWhenComplete
 					parametersDisplayedInSAP = completeInSequence
+					parametersDisplayedInSAP = hideVesselName
+					parametersDisplayedInSAP = dockedActionsWhen
+					parametersDisplayedInSAP = hiddenUntilNext
+					parametersDisplayedInSAP = invert
+					parametersDisplayedInSAP = timerWaitText
+					parametersDisplayedInSAP = timerCountingText
+					parametersDisplayedInSAP = timerDoneText
 					restartOnSceneLoad = False
 					isRunning = False
 					objectiveTitle = Crew Report from the Air in the Shores
@@ -2176,12 +2200,12 @@ MISSION
 			title = Objective Options
 			id = 0103e9f2-eeb8-4853-8501-23174e4b5fd4
 			description = Text, rewards and flags for one objective
-			category = Contract
+			category = Utility
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = 600,300
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -2192,7 +2216,7 @@ MISSION
 			isLogicNode = True
 			basicNodeSource = ObjectiveOptions
 			basicNodeIconURL = dialog-message
-			nodeColor = #7F7F7F
+			nodeColor = #F68834
 			dockParentNodeID = c1ea0e94-edb3-410d-b1af-8998fbe04118
 			missionEndOptions = Success
 			TESTGROUPS
@@ -2221,6 +2245,13 @@ MISSION
 					parametersDisplayedInSAP = hideChildren
 					parametersDisplayedInSAP = lockWhenComplete
 					parametersDisplayedInSAP = completeInSequence
+					parametersDisplayedInSAP = hideVesselName
+					parametersDisplayedInSAP = dockedActionsWhen
+					parametersDisplayedInSAP = hiddenUntilNext
+					parametersDisplayedInSAP = invert
+					parametersDisplayedInSAP = timerWaitText
+					parametersDisplayedInSAP = timerCountingText
+					parametersDisplayedInSAP = timerDoneText
 					restartOnSceneLoad = False
 					isRunning = False
 					objectiveTitle = EVA Report on the Ground in the Shores
@@ -2343,7 +2374,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,250
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False

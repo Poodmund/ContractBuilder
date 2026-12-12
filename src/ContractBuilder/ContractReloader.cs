@@ -95,9 +95,21 @@ namespace ContractBuilder
             }
             if (groupFromFile != null && groupNode != null)
             {
-                // Pick up changes to the group's display name, agency or limits
+                // Pick up changes to the group's display name, agency, limits, group variables and child groups
                 groupNode.ClearValues();
                 foreach (ConfigNode.Value v in groupFromFile.values) groupNode.AddValue(v.name, v.value);
+                groupNode.ClearNodes();
+                foreach (ConfigNode n in groupFromFile.nodes) groupNode.AddNode(n.CreateCopy());
+
+                // A group that's now inside this one may still be loaded on its own (from its old file)
+                var nested = new HashSet<string>();
+                CollectGroupNames(groupFromFile, nested);
+                var stale = new List<UrlDir.UrlConfig>();
+                foreach (var cfg in db.root.AllConfigs)
+                {
+                    if (cfg.type == "CONTRACT_GROUP" && cfg.config != groupNode && nested.Contains(cfg.config.GetValue("name"))) stale.Add(cfg);
+                }
+                foreach (var cfg in stale) cfg.parent.configs.Remove(cfg);
             }
 
             var file = ConfigNode.Load(cfgPath);
@@ -138,6 +150,16 @@ namespace ContractBuilder
                     ? "Updated in the running game - ready in Mission Control."
                     : "Loaded into the running game - ready in Mission Control.",
             };
+        }
+
+        private static void CollectGroupNames(ConfigNode group, HashSet<string> into)
+        {
+            foreach (ConfigNode child in group.GetNodes("CONTRACT_GROUP"))
+            {
+                string name = child.GetValue("name");
+                if (!string.IsNullOrEmpty(name)) into.Add(name);
+                CollectGroupNames(child, into);
+            }
         }
 
         private static Type FindContractConfiguratorType()

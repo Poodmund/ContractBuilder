@@ -24,6 +24,7 @@ namespace ContractBuilder
         private bool setupDone;
         private MissionEditorLogic setupEditor;
         private GameObject exportButton;
+        private GameObject importButton;
 
         private void Start()
         {
@@ -46,6 +47,7 @@ namespace ContractBuilder
                 setupFrames = 0;
                 setupEditor = null;
                 exportButton = null;
+                importButton = null;
                 if (active) ContractBuilderMode.Log("Contract Builder editor active.");
             }
             if (!active) return;
@@ -56,7 +58,7 @@ namespace ContractBuilder
             var editor = MissionEditorLogic.Instance;
             if (editor == null) { setupFrames = 0; return; }
             if (setupDone && editor == setupEditor) return;
-            if (editor != setupEditor) { setupEditor = editor; setupDone = false; setupFrames = 0; exportButton = null; }
+            if (editor != setupEditor) { setupEditor = editor; setupDone = false; setupFrames = 0; exportButton = null; importButton = null; }
             if (++setupFrames < 5) return;
             setupDone = true;
 
@@ -76,6 +78,68 @@ namespace ContractBuilder
             {
                 ContractBuilderMode.LogWarning("Couldn't add the Export Contract button: " + e);
             }
+            try
+            {
+                if (importButton == null && exportButton != null) importButton = CreateImportButton(exportButton);
+            }
+            catch (Exception e)
+            {
+                ContractBuilderMode.LogWarning("Couldn't add the Import Contract button: " + e);
+            }
+        }
+
+        /// <summary>The Import button: a copy of the Export button, with the stock Load button's icon. Import comes first (left), then Export.</summary>
+        private static GameObject CreateImportButton(GameObject export)
+        {
+            var editor = MissionEditorLogic.Instance;
+            if (editor == null) return null;
+            Transform parent = export.transform.parent;
+            GameObject go = Instantiate(export, parent, false);
+            go.name = "ContractBuilderImportButton";
+            var button = go.GetComponent<Button>();
+            button.onClick = new Button.ButtonClickedEvent();
+            button.onClick.AddListener(ImportWindow.Open);
+            button.interactable = true;
+
+            // Icon: the stock Load button's (the last image with a sprite under it), on the clone's icon image
+            Sprite loadIcon = null;
+            if (editor.buttonLoad != null)
+            {
+                foreach (var image in editor.buttonLoad.GetComponentsInChildren<Image>(true))
+                {
+                    if (image.sprite != null && image.gameObject != editor.buttonLoad.gameObject) loadIcon = image.sprite;
+                }
+            }
+            // The clone's icon is the one showing the Contracts icon (the Export button's); otherwise its last image.
+            Image icon = null, last = null;
+            foreach (var image in go.GetComponentsInChildren<Image>(true))
+            {
+                last = image;
+                if (ContractIcon.Sprite != null && image.sprite == ContractIcon.Sprite) icon = image;
+            }
+            if (icon == null) icon = last;
+            if (icon != null && loadIcon != null)
+            {
+                icon.sprite = loadIcon;
+                icon.color = Color.white;
+                icon.preserveAspect = true;
+            }
+            SetTooltip(go, "Import Contract");
+
+            // Import takes the Export button's place, and Export moves one place to the right
+            go.transform.SetSiblingIndex(export.transform.GetSiblingIndex());
+            if (parent.GetComponent<LayoutGroup>() == null)
+            {
+                var exportRect = export.transform as RectTransform;
+                var rect = go.transform as RectTransform;
+                if (exportRect != null && rect != null)
+                {
+                    rect.anchoredPosition = exportRect.anchoredPosition;
+                    exportRect.anchoredPosition += new Vector2(exportRect.rect.width + 4f, 0f);
+                }
+            }
+            ContractBuilderMode.Log("Added the Import Contract button.");
+            return go;
         }
 
         // ------------------------------------------------------------------
@@ -210,10 +274,12 @@ namespace ContractBuilder
 
             string title;
             var message = new StringBuilder();
+            string reportText = null;
             try
             {
                 var result = Convert(mission, true);
                 var report = result.Report;
+                reportText = report.ToText();
                 ContractBuilderMode.Log("Export of '" + mission.title + "':\n" + report.ToText());
 
                 if (!result.Success)
@@ -229,7 +295,8 @@ namespace ContractBuilder
                     string contractsRoot = ContractExporter.ContractsRoot(EditorBridge.GameDataPath, result);
                     string cfgPath = System.IO.Path.Combine(System.IO.Path.Combine(contractsRoot, result.FolderName),
                                                             result.FolderName + ".cfg");
-                    string groupName = result.GroupName ?? ContractSettings.GroupName;
+                    // Nested groups live in the file of their outermost group, which is reloaded as a whole
+                    string groupName = result.RootGroupName ?? result.GroupName ?? ContractSettings.GroupName;
                     string groupPath = System.IO.Path.Combine(contractsRoot, ContractExporter.GroupFileFor(groupName));
                     var load = ContractReloader.LoadIntoGame(cfgPath, result.ContractName, groupName, result.Needs, groupPath);
                     title = "Contract Exported";
@@ -246,9 +313,19 @@ namespace ContractBuilder
                 ContractBuilderMode.LogWarning("Error while exporting: " + e);
             }
 
+            var buttons = new List<DialogGUIBase>();
+            if (reportText != null)
+            {
+                // The whole export report (errors, warnings and notes), to paste elsewhere
+                buttons.Add(new DialogGUIButton("Copy Text", () =>
+                {
+                    GUIUtility.systemCopyBuffer = reportText;
+                    ScreenMessages.PostScreenMessage("Export report copied to the clipboard.", 3f, ScreenMessageStyle.UPPER_CENTER);
+                }, false));
+            }
+            buttons.Add(new DialogGUIButton("OK", () => { }, true));
             PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new MultiOptionDialog("ContractBuilderExport", message.ToString(), title, HighLogic.UISkin, 420f,
-                    new DialogGUIButton("OK", () => { }, true)),
+                new MultiOptionDialog("ContractBuilderExport", message.ToString(), title, HighLogic.UISkin, 420f, buttons.ToArray()),
                 false, HighLogic.UISkin, true, "");
         }
 

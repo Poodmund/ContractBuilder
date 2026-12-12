@@ -18,6 +18,11 @@ namespace ContractBuilder.Core
 
         /// <summary>Names a vessel the contract tracks (defined here, or by an earlier contract).</summary>
         public const string ContractVessel = "ActionContractVessel";
+        /// <summary>A Contract Configurator waypoint that Visit Waypoint objectives pick (and other waypoints can be near).</summary>
+        public const string Waypoint = "ActionCBWaypoint";
+
+        /// <summary>Extra settings for a Spawn Vessel or Spawn Kerbal node (owner, type, single part, place, orientation...).</summary>
+        public const string SpawnOptions = "ActionCBSpawnOptions";
 
         /// <summary>
         /// The id a Contract Vessel node has in vessel pickers: a stable hash of its node id (so copies of the
@@ -43,6 +48,71 @@ namespace ContractBuilder.Core
         /// <summary>The CONTRACT_GROUP the contract belongs to (name, display name, agency, limits).</summary>
         public const string ContractGroup = "ActionContractGroup";
         public const string UseVariables = "ActionUseVariables";
+        /// <summary>Docked onto an objective: repeat it for each body or biome in a list (CC ITERATOR).</summary>
+        public const string RepeatForEach = "ActionCBRepeatForEach";
+        /// <summary>Contract Configurator config typed in (or imported), added to the contract unchanged.</summary>
+        public const string CustomConfig = "ActionCBCustomConfig";
+        /// <summary>Objective: one Contract Configurator PARAMETER typed in (or imported).</summary>
+        public const string CustomParameter = "TestCBCustomParameter";
+        /// <summary>Where Custom Config / Custom Objective keep their config (a child node of the module).</summary>
+        public const string RawConfigNode = "CONFIG";
+        public const string RawConfigText = "configText";
+        /// <summary>Objective Options' "Contract Configurator values": key = value lines set on the objective's parameter.</summary>
+        public const string CcValuesNode = "CCVALUES";
+        public const string CcValuesText = "ccValuesText";
+
+        private static readonly System.Text.RegularExpressions.Regex DurationToken =
+            new System.Text.RegularExpressions.Regex(@"(\d+(?:\.\d+)?)\s*([a-z]*)");
+
+        /// <summary>
+        /// A timer duration typed in (Objective Options' "Timer: duration"): a number of seconds ("90"), or whole numbers
+        /// with units y, d, h, m, s ("10d", "1y 30d", "2h 30m"). Returns it the way Contract Configurator reads it (units in
+        /// the order y d h m s, which it needs; days and years follow the game's calendar), or null and an error.
+        /// </summary>
+        public static string CcDuration(string text, out string error)
+        {
+            error = null;
+            string s = (text ?? "").Trim().ToLowerInvariant();
+            if (s.Length == 0) { error = "it's empty"; return null; }
+            double plain;
+            if (double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out plain))
+            {
+                long seconds = (long)Math.Round(plain);
+                if (seconds <= 0) { error = "it must be at least 1 second"; return null; }
+                if (seconds > int.MaxValue) { error = "it's too long"; return null; }
+                return seconds.ToString(CultureInfo.InvariantCulture) + "s";
+            }
+            const string units = "ydhms";
+            var totals = new long[units.Length];
+            int pos = 0;
+            bool any = false;
+            foreach (System.Text.RegularExpressions.Match m in DurationToken.Matches(s))
+            {
+                if (s.Substring(pos, m.Index - pos).Replace(",", " ").Trim().Length > 0) { error = "use numbers with units, e.g. 10d or 2h 30m"; return null; }
+                pos = m.Index + m.Length;
+                string unit = m.Groups[2].Value;
+                if (unit.Length != 1 || units.IndexOf(unit[0]) < 0)
+                {
+                    error = unit.Length == 0 ? "give every number a unit (y, d, h, m or s), e.g. 1d 6h"
+                                             : "'" + unit + "' isn't a unit; use y, d, h, m (minutes) or s";
+                    return null;
+                }
+                if (m.Groups[1].Value.IndexOf('.') >= 0) { error = "use whole numbers, e.g. 1d 3h instead of 1.5d"; return null; }
+                long n;
+                if (!long.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out n) || n > int.MaxValue) { error = "a number is too big"; return null; }
+                totals[units.IndexOf(unit[0])] += n;
+                any = true;
+            }
+            if (!any || s.Substring(pos).Replace(",", " ").Trim().Length > 0) { error = "use a number of seconds, or numbers with units, e.g. 10d or 2h 30m"; return null; }
+            var parts = new List<string>();
+            for (int i = 0; i < units.Length; i++)
+            {
+                if (totals[i] > int.MaxValue) { error = "a number is too big"; return null; }
+                if (totals[i] > 0) parts.Add(totals[i].ToString(CultureInfo.InvariantCulture) + units[i]);
+            }
+            if (parts.Count == 0) { error = "it must be more than 0"; return null; }
+            return string.Join(" ", parts.ToArray());
+        }
         /// <summary>Effect: change a counter kept between contracts (Contract Configurator's persistent data).</summary>
         public const string ChangeCounter = "ActionCBCounter";
 
@@ -51,6 +121,7 @@ namespace ContractBuilder.Core
         public const string AnyOf = "ActionCBAnyOf";
         public const string AtLeast = "ActionCBAtLeast";
         public const string AtMost = "ActionCBAtMost";
+        public const string NoneOf = "ActionCBNoneOf";
 
         public const string RequireTech = "ActionRequireTech";
         public const string RequireContract = "ActionRequireContract"; // completed or currently active
@@ -90,15 +161,28 @@ namespace ContractBuilder.Core
             return moduleName != null && RequirementModules.Contains(moduleName);
         }
 
+        private static double Reward(CfgNode m, string key, double fallback, Dictionary<string, string> expressions)
+        {
+            string raw = (m.GetValue(key) ?? "").Trim();
+            if (raw.Length == 0) return 0;
+            double d;
+            if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) return d;
+            expressions[key] = CfgNode.SanitizeText(raw);
+            return 0;
+        }
+
         /// <summary>Copies the Contract Settings node's values over the export options.</summary>
         public static void ApplySettings(CfgNode m, ExportOptions o)
         {
-            o.RewardFunds = m.GetDouble("rewardFunds", o.RewardFunds);
-            o.RewardScience = m.GetDouble("rewardScience", o.RewardScience);
-            o.RewardReputation = m.GetDouble("rewardReputation", o.RewardReputation);
-            o.AdvanceFunds = m.GetDouble("advanceFunds", o.AdvanceFunds);
-            o.FailureFunds = m.GetDouble("failureFunds", o.FailureFunds);
-            o.FailureReputation = m.GetDouble("failureReputation", o.FailureReputation);
+            // Each reward is a number, or a variable / expression (kept as text for the converter)
+            var expressions = new Dictionary<string, string>();
+            o.RewardFunds = Reward(m, "rewardFunds", o.RewardFunds, expressions);
+            o.RewardScience = Reward(m, "rewardScience", o.RewardScience, expressions);
+            o.RewardReputation = Reward(m, "rewardReputation", o.RewardReputation, expressions);
+            o.AdvanceFunds = Reward(m, "advanceFunds", o.AdvanceFunds, expressions);
+            o.FailureFunds = Reward(m, "failureFunds", o.FailureFunds, expressions);
+            o.FailureReputation = Reward(m, "failureReputation", o.FailureReputation, expressions);
+            o.RewardExpressions = expressions;
             o.Repeatable = m.GetBool("repeatable", o.Repeatable);
             o.MaxCompletions = (int)Math.Max(0, Math.Round(m.GetDouble("maxCompletions", o.MaxCompletions)));
             o.MaxSimultaneous = (int)Math.Max(0, Math.Round(m.GetDouble("maxSimultaneous", o.MaxSimultaneous)));
@@ -108,6 +192,7 @@ namespace ContractBuilder.Core
             o.Declinable = m.GetBool("declinable", o.Declinable);
             o.Cancellable = m.GetBool("cancellable", o.Cancellable);
             o.AutoAccept = m.GetBool("autoAccept", o.AutoAccept);
+            o.OneStepAtATime = m.GetBool("oneStepAtATime", o.OneStepAtATime);
 
             switch (m.GetValue("prestige", "Any"))
             {
@@ -123,6 +208,8 @@ namespace ContractBuilder.Core
             o.TargetBody = Text(m, "targetBody");
             o.Description = Text(m, "description");
             o.Synopsis = Text(m, "synopsis");
+            o.Topic = Text(m, "topic");
+            o.Subject = Text(m, "subject");
             o.CompletedMessage = Text(m, "completedMessage");
             o.Notes = Text(m, "notes");
             o.GenericTitle = Text(m, "genericTitle");
@@ -154,6 +241,18 @@ namespace ContractBuilder.Core
                 return null;
             }
             g.AddValue("name", name);
+            string parent = (m.GetValue("parentGroup") ?? "").Trim();
+            if (parent.Length > 0)
+            {
+                if (!ContractVariables.IsValidName(parent))
+                {
+                    error = "Contract Group: the parent group name must start with a letter and use only letters, digits and _.";
+                    return null;
+                }
+                if (parent == name) { error = "Contract Group: a group can't be its own parent."; return null; }
+                // Only for the Contract Builder's group file composer (ContractExporter); never written to the cfg
+                g.AddValue(ContractExporter.ParentKey, parent);
+            }
             g.AddValue("displayName", Text(m, "displayName") ?? name);
             g.AddValue("minVersion", "2.0.0");
             g.AddValue("agent", Text(m, "agent") ?? ContractExporter.GroupAgent);
@@ -162,7 +261,51 @@ namespace ContractBuilder.Core
             if (maxCompletions < 0 || maxSimultaneous < 0) { error = "Contract Group: the limits can't be negative."; return null; }
             if (maxCompletions > 0) g.AddValue("maxCompletions", maxCompletions);
             if (maxSimultaneous > 0) g.AddValue("maxSimultaneous", maxSimultaneous);
+
+            // Loading-screen tips (Contract Configurator reads them from the root CONTRACT_GROUP nodes)
+            foreach (string tip in (m.GetValue("tips") ?? "").Split('|'))
+            {
+                string t = CfgNode.SanitizeText(tip);
+                if (t.Length > 0) g.AddValue("tip", t);
+            }
+
+            // Contract types turned off while the group is installed
+            var disabled = new List<string>();
+            if (m.GetBool("disableStockContracts", false)) disabled.AddRange(StockContractTypes);
+            foreach (string part in (m.GetValue("disabledContractTypes") ?? "").Split(',', ';', ' '))
+            {
+                string type = part.Trim();
+                if (type.Length == 0) continue;
+                if (!IsTypeName(type))
+                {
+                    error = "Contract Group: '" + type + "' isn't a contract type name (letters, digits, _ and . only). " +
+                            "Separate several with commas.";
+                    return null;
+                }
+                if (!disabled.Contains(type)) disabled.Add(type);
+            }
+            foreach (string type in disabled) g.AddValue("disabledContractType", type);
             return g;
+        }
+
+        /// <summary>KSP's own contract types (base game, Making History, Breaking Ground), as Contract Configurator names them.</summary>
+        public static readonly string[] StockContractTypes =
+        {
+            "ARMContract", "BaseContract", "CollectScience", "CometSampleContract", "ExplorationContract", "GrandTour",
+            "ISRUContract", "PartTest", "PlantFlag", "RecoverAsset", "SatelliteContract", "StationContract", "SurveyContract",
+            "TourismContract", "OrbitalConstructionContract", "RoverConstructionContract", "VesselRepairContract",
+            "CometDetectionContract", "SentinelContract", "DeployedScienceContract", "ROCScienceArmContract",
+            "ROCScienceRetrievalContract",
+        };
+
+        private static bool IsTypeName(string s)
+        {
+            if (string.IsNullOrEmpty(s) || !(char.IsLetter(s[0]) || s[0] == '_')) return false;
+            foreach (char c in s)
+            {
+                if (!(char.IsLetterOrDigit(c) || c == '_' || c == '.')) return false;
+            }
+            return true;
         }
 
         /// <summary>The default folder in GameData that contracts are exported to.</summary>
@@ -269,6 +412,8 @@ namespace ContractBuilder.Core
                         case "PartPurchased": type = "PartUnlocked"; key = "part"; example = "a part name, e.g. mk1pod.v2"; break;
                         case "PartModule": type = "TechResearched"; key = "partModule"; example = "a module name, e.g. ModuleDockingNode"; break;
                         case "PartModuleType": type = "TechResearched"; key = "partModuleType"; example = "a module type, e.g. Antenna"; break;
+                        case "PartModulePurchased": type = "PartModuleUnlocked"; key = "partModule"; example = "a module name, e.g. ModuleDockingNode"; break;
+                        case "PartModuleTypePurchased": type = "PartModuleTypeUnlocked"; key = "partModuleType"; example = "a module type, e.g. Antenna"; break;
                         default: type = "TechResearched"; key = "tech"; example = "a tech node ID, e.g. basicRocketry"; break;
                     }
                     if (ids.Length == 0) { error = "Tech Researched: enter " + example + "."; return null; }

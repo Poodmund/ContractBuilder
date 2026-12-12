@@ -12,7 +12,8 @@ namespace ContractBuilder.Nodes
     // stock Go To and Fly Through nodes, whose map picker is better than anything we could add here.
     // =====================================================================================
 
-    public enum LocationChoice { KnownPlace, NearKnownPlace, RandomOnBody }
+    public enum LocationChoice { KnownPlace, NearKnownPlace, RandomOnBody, NearVessel }
+    public enum WaypointReveal { Always, AfterObjective, Never }
     public enum WaypointAltitude { Ground, Altitude, RandomAltitude }
     public enum WaypointIcon { marker, custom, report, thermometer, pressure, seismic, gravity, sample, eva, balloon, dish, vessel, runway, launchsite, ksc, @default }
 
@@ -66,20 +67,29 @@ namespace ContractBuilder.Nodes
     /// </summary>
     public class TestCBVisitLocation : ContractVesselObjective
     {
-        [MEGUI_Dropdown(guiName = "Location", canBePinned = false, Tooltip = "Known place: a named site (the KSC, Island Airfield, an anomaly...). Near a known place: a random spot within a distance of it. Random on a body: anywhere on it.", resetValue = "KnownPlace")]
+        [MEGUI_Dropdown(guiName = "Location", canBePinned = false, Tooltip = "KnownPlace: a named site (the KSC, Island Airfield, an anomaly...). NearKnownPlace: a random spot within a distance of it. RandomOnBody: anywhere on a body. NearVessel: a random spot within a distance of a vessel (e.g. a crashed probe the contract spawns), on the body below.", resetValue = "KnownPlace")]
         public LocationChoice location = LocationChoice.KnownPlace;
 
         [MEGUI_Dropdown(guiName = "Known place", canBePinned = false, SetDropDownItems = "PlaceItems", resetValue = "Kerbin|KSC")]
         public string place = "Kerbin|KSC";
 
-        [MEGUI_Dropdown(guiName = "Celestial body (for Random on a body)", canBePinned = false, SetDropDownItems = "BodyItems", resetValue = "Kerbin")]
+        [MEGUI_Dropdown(guiName = "Celestial body", canBePinned = false, SetDropDownItems = "BodyItems", Tooltip = "The body to pick a spot on. Near a vessel: the body the vessel is on, or above.", resetValue = "Kerbin")]
         public string body = "Kerbin";
 
-        [MEGUI_InputField(guiName = "Min. distance from the place (km)", ContentType = MEGUI_Control.InputContentType.DecimalNumber, resetValue = "0")]
+        [MEGUI_VesselSelect(guiName = "Near vessel", Tooltip = "A Contract Vessel or a vessel the contract spawns. The spot is picked once that vessel exists.", resetValue = "0")]
+        public uint nearVesselID;
+
+        [MEGUI_InputField(guiName = "Min. distance (km)", Tooltip = "From the place or vessel; with 'Each one near the last', also between one waypoint and the next.", ContentType = MEGUI_Control.InputContentType.DecimalNumber, resetValue = "0")]
         public float minDistanceKm = 0;
 
-        [MEGUI_InputField(guiName = "Max. distance from the place (km)", ContentType = MEGUI_Control.InputContentType.DecimalNumber, resetValue = "10")]
+        [MEGUI_InputField(guiName = "Max. distance (km)", Tooltip = "From the place or vessel; with 'Each one near the last', also between one waypoint and the next.", ContentType = MEGUI_Control.InputContentType.DecimalNumber, resetValue = "10")]
         public float maxDistanceKm = 10;
+
+        [MEGUI_InputField(guiName = "Number of waypoints", Tooltip = "Visit this many random spots, in any order.", ContentType = MEGUI_Control.InputContentType.IntegerNumber, resetValue = "1")]
+        public int count = 1;
+
+        [MEGUI_Checkbox(guiName = "Each one near the last", Tooltip = "With several waypoints: each is within the min./max. distance of the one before it, making a route.", resetValue = "false")]
+        public bool chained = false;
 
         [MEGUI_Dropdown(guiName = "Altitude", canBePinned = false, Tooltip = "On the ground, at a height above the terrain, or a random height (within the atmosphere, if there is one).", resetValue = "Ground")]
         public WaypointAltitude altitudeMode = WaypointAltitude.Ground;
@@ -90,7 +100,7 @@ namespace ContractBuilder.Nodes
         [MEGUI_Checkbox(guiName = "Allow spots on water", resetValue = "true")]
         public bool waterAllowed = true;
 
-        [MEGUI_Checkbox(guiName = "Near the equator", Tooltip = "Random on a body only: keep the spot near the equator.", resetValue = "false")]
+        [MEGUI_Checkbox(guiName = "Near the equator", Tooltip = "Keep the spot near the equator.", resetValue = "false")]
         public bool nearEquator = false;
 
         [MEGUI_Checkbox(guiName = "Must be landed there", resetValue = "false")]
@@ -99,13 +109,29 @@ namespace ContractBuilder.Nodes
         [MEGUI_InputField(guiName = "How close (m, 0 = automatic)", Tooltip = "Automatic: 500 m on the ground, more for high waypoints.", ContentType = MEGUI_Control.InputContentType.DecimalNumber, resetValue = "0")]
         public float distance = 0;
 
-        [MEGUI_InputField(guiName = "Waypoint name (optional)", Tooltip = "Empty: Contract Configurator makes one up.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        [MEGUI_InputField(guiName = "Waypoint name(s) (optional)", Tooltip = "Empty: Contract Configurator makes one up. With several waypoints, separate names with commas (one name is used for all).", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
         public string waypointName = "";
+
+        [MEGUI_Dropdown(guiName = "Show the waypoint", canBePinned = false, Tooltip = "Always: from when the contract is offered. AfterObjective: only once the objective picked below is completed. Never: hidden; the player has to find it.", resetValue = "Always")]
+        public WaypointReveal reveal = WaypointReveal.Always;
+
+        [MEGUI_NodeSelect(guiName = "Show after objective", Tooltip = "The waypoint appears once this objective is completed.")]
+        public System.Guid revealNode = System.Guid.Empty;
 
         [MEGUI_Dropdown(guiName = "Map icon", canBePinned = false, resetValue = "marker")]
         public WaypointIcon icon = WaypointIcon.marker;
 
+        [MEGUI_Checkbox(guiName = "Show entering/leaving messages", Tooltip = "Show a message on screen when the vessel comes within range of the waypoint, and when it leaves.", resetValue = "false")]
+        public bool showMessages = false;
+
         public List<MEGUIDropDownItem> PlaceItems() { return PlaceChoices.Items(); }
+
+        public override string GetNodeBodyParameterString(BaseAPField field)
+        {
+            if (field != null && field.name == "nearVesselID") return "Near vessel: " + ContractVessels.Label(nearVesselID);
+            if (field != null && field.name == "revealNode") return "Show after: " + NodeLabels.Title(revealNode);
+            return base.GetNodeBodyParameterString(field);
+        }
 
         protected override string NodeTitle { get { return "Visit Location"; } }
         public override string GetInfo() { return "The vessel reaches a named place, or a random spot on a body, marked with a waypoint."; }
@@ -116,6 +142,11 @@ namespace ContractBuilder.Nodes
             node.AddValue("location", location.ToString());
             node.AddValue("place", place ?? "");
             node.AddValue("body", body ?? "");
+            node.AddValue("nearVesselID", nearVesselID);
+            node.AddValue("count", Num.S(count));
+            node.AddValue("chained", chained);
+            node.AddValue("reveal", reveal.ToString());
+            node.AddValue("revealNode", revealNode.ToString());
             node.AddValue("minDistanceKm", Num.S(minDistanceKm));
             node.AddValue("maxDistanceKm", Num.S(maxDistanceKm));
             node.AddValue("altitudeMode", altitudeMode.ToString());
@@ -126,6 +157,7 @@ namespace ContractBuilder.Nodes
             node.AddValue("distance", Num.S(distance));
             node.AddValue("waypointName", waypointName ?? "");
             node.AddValue("icon", icon.ToString());
+            node.AddValue("showMessages", showMessages);
         }
 
         public override void Load(ConfigNode node)
@@ -134,6 +166,11 @@ namespace ContractBuilder.Nodes
             node.TryGetEnum<LocationChoice>("location", ref location, LocationChoice.KnownPlace);
             Num.ReadText(node, "place", ref place);
             Num.ReadText(node, "body", ref body);
+            node.TryGetValue("nearVesselID", ref nearVesselID);
+            Num.Read(node, "count", ref count);
+            node.TryGetValue("chained", ref chained);
+            node.TryGetEnum<WaypointReveal>("reveal", ref reveal, WaypointReveal.Always);
+            revealNode = Num.ReadGuid(node, "revealNode");
             Num.Read(node, "minDistanceKm", ref minDistanceKm);
             Num.Read(node, "maxDistanceKm", ref maxDistanceKm);
             node.TryGetEnum<WaypointAltitude>("altitudeMode", ref altitudeMode, WaypointAltitude.Ground);
@@ -144,6 +181,205 @@ namespace ContractBuilder.Nodes
             Num.Read(node, "distance", ref distance);
             Num.ReadText(node, "waypointName", ref waypointName);
             node.TryGetEnum<WaypointIcon>("icon", ref icon, WaypointIcon.marker);
+            node.TryGetValue("showMessages", ref showMessages);
+        }
+    }
+
+    public enum WaypointKind { Fixed, KnownPlace, Random, RandomNear }
+    public enum WaypointVisibility { Always, AfterObjective, Never, Expression }
+
+    /// <summary>
+    /// One Contract Configurator waypoint (a WaypointGenerator entry), for Visit Waypoint objectives to pick and other
+    /// waypoints to be near. Waypoints can be shared (several objectives visiting one waypoint), or just mark a spot
+    /// on the map. The export lists them first, in the order of the nodes, so their numbers stay the same.
+    /// </summary>
+    public class ActionCBWaypoint : ContractNodeModule
+    {
+        [MEGUI_InputField(guiName = "Waypoint name", Tooltip = "Shown on the map and in objectives. Empty: Contract Configurator makes one up. Can use variables, e.g. Site @/siteName.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        public string waypointName = "";
+
+        [MEGUI_Dropdown(guiName = "Kind", canBePinned = false, Tooltip = "Fixed: a latitude and longitude. KnownPlace: a named site (the KSC, Island Airfield...), optionally offset from it. Random: a random spot on the body. RandomNear: a random spot within a distance of another waypoint.", resetValue = "Fixed")]
+        public WaypointKind kind = WaypointKind.Fixed;
+
+        [MEGUI_Dropdown(guiName = "Celestial body", canBePinned = false, SetDropDownItems = "BodyItemsWithNone", Tooltip = "None: the contract's target body.", resetValue = "")]
+        public string body = "";
+
+        [MEGUI_InputField(guiName = "Body (expression, optional)", Tooltip = "Instead of the body above, e.g. @/base.CelestialBody() or HomeWorld().", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        public string bodyExpression = "";
+
+        [MEGUI_InputField(guiName = "Latitude", Tooltip = "Degrees, or an expression, e.g. @/site.Latitude().", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "0")]
+        public string latitude = "0";
+
+        [MEGUI_InputField(guiName = "Longitude", Tooltip = "Degrees, or an expression.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "0")]
+        public string longitude = "0";
+
+        [MEGUI_Dropdown(guiName = "Known place", canBePinned = false, SetDropDownItems = "PlaceItems", resetValue = "Kerbin|KSC")]
+        public string place = "Kerbin|KSC";
+
+        [MEGUI_InputField(guiName = "Offset from it (x, y, z m, optional)", Tooltip = "Contract Configurator's pqsOffset: metres from the place's centre, e.g. a building at the KSC.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        public string offset = "";
+
+        [MEGUI_NodeSelect(guiName = "Near waypoint", Tooltip = "The Specify Waypoint node this one is picked near.")]
+        public System.Guid nearWaypoint = System.Guid.Empty;
+
+        [MEGUI_InputField(guiName = "Near waypoint number (expression, optional)", Tooltip = "Instead of the node above: the waypoint's number (0 = the first Specify Waypoint node), e.g. @/zone.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        public string nearIndex = "";
+
+        [MEGUI_InputField(guiName = "Min. distance (m)", Tooltip = "A number or an expression.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "0")]
+        public string minDistance = "0";
+
+        [MEGUI_InputField(guiName = "Max. distance (m)", Tooltip = "A number or an expression.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "10000")]
+        public string maxDistance = "10000";
+
+        [MEGUI_InputField(guiName = "Altitude (m)", Tooltip = "Height above the terrain: a number (0 = on the ground) or an expression, e.g. Random(1000, 5000). Empty: a random height (not for known places).", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "0")]
+        public string altitude = "0";
+
+        [MEGUI_Checkbox(guiName = "Allow spots on water", resetValue = "true")]
+        public bool waterAllowed = true;
+
+        [MEGUI_Checkbox(guiName = "Near the equator", resetValue = "false")]
+        public bool forceEquatorial = false;
+
+        [MEGUI_Checkbox(guiName = "Underwater", Tooltip = "The spot is under the water (Contract Configurator's underwater).", resetValue = "false")]
+        public bool underwater = false;
+
+        [MEGUI_Dropdown(guiName = "Map icon", canBePinned = false, resetValue = "marker")]
+        public WaypointIcon icon = WaypointIcon.marker;
+
+        [MEGUI_InputField(guiName = "Icon file (optional)", Tooltip = "Instead of the icon above: a texture's path in GameData, without the extension, e.g. ContractPacks/AnomalySurveyor/Icons/unknown. The mod it's from becomes a dependency of the contract.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        public string iconPath = "";
+
+        [MEGUI_Dropdown(guiName = "Show the waypoint", canBePinned = false, Tooltip = "Always. AfterObjective: once the objective picked below is completed. Never: hidden (e.g. a spot other waypoints are near). Expression: hidden while the expression below is true.", resetValue = "Always")]
+        public WaypointVisibility reveal = WaypointVisibility.Always;
+
+        [MEGUI_NodeSelect(guiName = "Show after objective", Tooltip = "The waypoint appears once this objective is completed.")]
+        public System.Guid revealNode = System.Guid.Empty;
+
+        [MEGUI_InputField(guiName = "Hidden while", Tooltip = "An expression that's true while the waypoint is hidden, e.g. @/stops < 3.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        public string hiddenExpression = "";
+
+        [MEGUI_InputField(guiName = "Waypoint list name (optional)", Tooltip = "A name for the contract's list of waypoints (Contract Configurator's WaypointGenerator), for expressions such as @/Sites.Waypoints().First().Latitude(). Letters, digits and _ only. Every Specify Waypoint node that gives one must give the same.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        public string listName = "";
+
+        public List<MEGUIDropDownItem> PlaceItems() { return PlaceChoices.Items(); }
+
+        public override void Awake() { base.Awake(); title = "Specify Waypoint"; }
+
+        public override string GetNodeBodyParameterString(BaseAPField field)
+        {
+            if (field != null && field.name == "nearWaypoint") return "Near: " + NodeLabels.Title(nearWaypoint);
+            if (field != null && field.name == "revealNode") return "Show after: " + NodeLabels.Title(revealNode);
+            return base.GetNodeBodyParameterString(field);
+        }
+
+        public override string GetInfo() { return "A waypoint for Visit Waypoint objectives to pick (several can visit the same one), or just to mark a spot on the map."; }
+
+        public override void Save(ConfigNode node)
+        {
+            base.Save(node);
+            node.AddValue("waypointName", waypointName ?? "");
+            node.AddValue("kind", kind.ToString());
+            node.AddValue("body", body ?? "");
+            node.AddValue("bodyExpression", bodyExpression ?? "");
+            node.AddValue("latitude", latitude ?? "");
+            node.AddValue("longitude", longitude ?? "");
+            node.AddValue("place", place ?? "");
+            node.AddValue("offset", offset ?? "");
+            node.AddValue("nearWaypoint", nearWaypoint.ToString());
+            node.AddValue("nearIndex", nearIndex ?? "");
+            node.AddValue("minDistance", minDistance ?? "");
+            node.AddValue("maxDistance", maxDistance ?? "");
+            node.AddValue("altitude", altitude ?? "");
+            node.AddValue("waterAllowed", waterAllowed);
+            node.AddValue("forceEquatorial", forceEquatorial);
+            node.AddValue("underwater", underwater);
+            node.AddValue("icon", icon.ToString());
+            node.AddValue("iconPath", iconPath ?? "");
+            node.AddValue("reveal", reveal.ToString());
+            node.AddValue("revealNode", revealNode.ToString());
+            node.AddValue("hiddenExpression", hiddenExpression ?? "");
+            node.AddValue("listName", listName ?? "");
+        }
+
+        public override void Load(ConfigNode node)
+        {
+            base.Load(node);
+            ReadText(node, "waypointName", ref waypointName);
+            node.TryGetEnum<WaypointKind>("kind", ref kind, WaypointKind.Fixed);
+            ReadText(node, "body", ref body);
+            ReadText(node, "bodyExpression", ref bodyExpression);
+            ReadText(node, "latitude", ref latitude);
+            ReadText(node, "longitude", ref longitude);
+            ReadText(node, "place", ref place);
+            ReadText(node, "offset", ref offset);
+            nearWaypoint = Num.ReadGuid(node, "nearWaypoint");
+            ReadText(node, "nearIndex", ref nearIndex);
+            ReadText(node, "minDistance", ref minDistance);
+            ReadText(node, "maxDistance", ref maxDistance);
+            ReadText(node, "altitude", ref altitude);
+            node.TryGetValue("waterAllowed", ref waterAllowed);
+            node.TryGetValue("forceEquatorial", ref forceEquatorial);
+            node.TryGetValue("underwater", ref underwater);
+            node.TryGetEnum<WaypointIcon>("icon", ref icon, WaypointIcon.marker);
+            ReadText(node, "iconPath", ref iconPath);
+            node.TryGetEnum<WaypointVisibility>("reveal", ref reveal, WaypointVisibility.Always);
+            revealNode = Num.ReadGuid(node, "revealNode");
+            ReadText(node, "hiddenExpression", ref hiddenExpression);
+            ReadText(node, "listName", ref listName);
+        }
+    }
+
+    /// <summary>The vessel reaches a waypoint of a Specify Waypoint node (Contract Configurator's VisitWaypoint).</summary>
+    public class TestCBVisitWaypoint : ContractVesselObjective
+    {
+        [MEGUI_NodeSelect(guiName = "Waypoint", Tooltip = "The Specify Waypoint node to reach.")]
+        public System.Guid waypointNode = System.Guid.Empty;
+
+        [MEGUI_InputField(guiName = "Waypoint number (expression, optional)", Tooltip = "Instead of the node above: the waypoint's number (0 = the first Specify Waypoint node), e.g. @/stop or @idx + 1 in a Repeat for Each.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        public string indexExpression = "";
+
+        [MEGUI_InputField(guiName = "How close (m, optional)", Tooltip = "A number or an expression. Empty: automatic (500 m on the ground, more for high waypoints).", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        public string distance = "";
+
+        [MEGUI_InputField(guiName = "How close across the ground (m, optional)", Tooltip = "Only the horizontal distance counts, at any height: a number or an expression.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        public string horizontalDistance = "";
+
+        [MEGUI_Checkbox(guiName = "Show entering/leaving messages", resetValue = "false")]
+        public bool showMessages = false;
+
+        [MEGUI_Checkbox(guiName = "Hide the waypoint once reached", resetValue = "true")]
+        public bool hideOnCompletion = true;
+
+        public override string GetNodeBodyParameterString(BaseAPField field)
+        {
+            if (field != null && field.name == "waypointNode")
+                return "Waypoint: " + (waypointNode == System.Guid.Empty && !string.IsNullOrEmpty(indexExpression) ? "number " + indexExpression : NodeLabels.Title(waypointNode));
+            return base.GetNodeBodyParameterString(field);
+        }
+
+        protected override string NodeTitle { get { return "Visit Waypoint"; } }
+        public override string GetInfo() { return "The vessel reaches the waypoint of a Specify Waypoint node."; }
+
+        public override void Save(ConfigNode node)
+        {
+            base.Save(node);
+            node.AddValue("waypointNode", waypointNode.ToString());
+            node.AddValue("indexExpression", indexExpression ?? "");
+            node.AddValue("distance", distance ?? "");
+            node.AddValue("horizontalDistance", horizontalDistance ?? "");
+            node.AddValue("showMessages", showMessages);
+            node.AddValue("hideOnCompletion", hideOnCompletion);
+        }
+
+        public override void Load(ConfigNode node)
+        {
+            base.Load(node);
+            waypointNode = Num.ReadGuid(node, "waypointNode");
+            Num.ReadText(node, "indexExpression", ref indexExpression);
+            Num.ReadText(node, "distance", ref distance);
+            Num.ReadText(node, "horizontalDistance", ref horizontalDistance);
+            node.TryGetValue("showMessages", ref showMessages);
+            node.TryGetValue("hideOnCompletion", ref hideOnCompletion);
         }
     }
 
@@ -162,10 +398,10 @@ namespace ContractBuilder.Nodes
         [MEGUI_Dropdown(guiName = "Orbit size set by", canBePinned = false, Tooltip = "Period: the orbit's height is worked out from the orbital period. Altitude: set the height directly.", resetValue = "Period")]
         public OrbitSize sizeBy = OrbitSize.Period;
 
-        [MEGUI_InputField(guiName = "Orbital period (minutes)", Tooltip = "Used when the size is set by period, e.g. 180 for a 3-hour orbit.", ContentType = MEGUI_Control.InputContentType.DecimalNumber, resetValue = "180")]
+        [MEGUI_InputField(guiName = "Orbital period (minutes)", Tooltip = "e.g. 180 for a 3-hour orbit.", ContentType = MEGUI_Control.InputContentType.DecimalNumber, resetValue = "180")]
         public float periodMinutes = 180;
 
-        [MEGUI_InputField(guiName = "Altitude (km)", Tooltip = "Used when the size is set by altitude.", ContentType = MEGUI_Control.InputContentType.DecimalNumber, resetValue = "1000")]
+        [MEGUI_InputField(guiName = "Altitude (km)", ContentType = MEGUI_Control.InputContentType.DecimalNumber, resetValue = "1000")]
         public float altitudeKm = 1000;
 
         [MEGUI_InputField(guiName = "Altitude tolerance (± km)", Tooltip = "How far periapsis and apoapsis may be from the target altitude. Also sets the allowed period range.", ContentType = MEGUI_Control.InputContentType.DecimalNumber, resetValue = "25")]

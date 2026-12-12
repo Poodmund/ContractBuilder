@@ -112,7 +112,7 @@ namespace ContractBuilder.Nodes
         [MEGUI_Dropdown(guiName = "Range must reach", canBePinned = false, Tooltip = "Anything: no target check. Active vessel: the antennas can reach the active vessel. Celestial body: they can reach the body below.", resetValue = "Anything")]
         public RTReach mustReach = RTReach.Anything;
 
-        [MEGUI_Dropdown(guiName = "Celestial body (for 'Range must reach')", canBePinned = false, SetDropDownItems = "BodyItems", resetValue = "Kerbin")]
+        [MEGUI_Dropdown(guiName = "Celestial body", canBePinned = false, Tooltip = "The body the antennas' range must reach.", SetDropDownItems = "BodyItems", resetValue = "Kerbin")]
         public string body = "Kerbin";
 
         protected override string NodeTitle { get { return "RemoteTech: Has Antenna"; } }

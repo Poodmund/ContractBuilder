@@ -16,6 +16,8 @@ namespace ContractBuilder
         {
             public uint Key;
             public string Name;
+            /// <summary>The entry in vessel pickers.</summary>
+            public string Label;
         }
 
         public static List<Entry> InEditor()
@@ -31,18 +33,90 @@ namespace ContractBuilder
                 foreach (var module in node.actionModules)
                 {
                     var cv = module as ActionContractVessel;
-                    if (cv == null) continue;
-                    string name = string.IsNullOrEmpty(cv.vesselName) ? "(unnamed)" : cv.vesselName;
-                    list.Add(new Entry { Key = ContractNodes.ContractVesselKey(node.id.ToString()), Name = name });
+                    if (cv != null)
+                    {
+                        string name = string.IsNullOrEmpty(cv.vesselName) ? "(unnamed)" : cv.vesselName;
+                        list.Add(new Entry { Key = ContractNodes.ContractVesselKey(node.id.ToString()), Name = name, Label = VesselPickerOptionsPatch.Prefix + name });
+                        continue;
+                    }
+                    // Vessel variables (one of the player's vessels) can be picked like a Contract Vessel
+                    var variable = module as Nodes.ActionContractVariable;
+                    if (variable != null && variable.type == Nodes.VariableType.Vessel)
+                    {
+                        string name = (variable.variableName ?? "").Trim();
+                        if (!ContractVariables.IsValidName(name)) continue;
+                        list.Add(new Entry { Key = ContractNodes.ContractVesselKey(node.id.ToString()), Name = "@/" + name, Label = "Variable: " + name });
+                    }
                 }
             }
             return list;
+        }
+
+        private static readonly MethodInfo SituationById =
+            AccessTools.Method(typeof(Mission), "GetVesselSituationByVesselID", new[] { typeof(uint) });
+        private static readonly FieldInfo SituationName = AccessTools.Field(typeof(VesselSituation), "vesselName");
+
+        /// <summary>
+        /// A vessel picker value as a node body shows it: a contract vessel's or spawned vessel's name, or the
+        /// id when neither matches. 0 is "None".
+        /// </summary>
+        public static string Label(uint id)
+        {
+            if (id == 0u) return "None";
+            try
+            {
+                foreach (var e in InEditor()) if (e.Key == id) return e.Name;
+                var logic = MissionEditorLogic.Instance;
+                var mission = logic != null ? logic.EditorMission : null;
+                if (mission != null && SituationById != null && SituationName != null)
+                {
+                    var situation = SituationById.Invoke(mission, new object[] { id });
+                    var name = situation != null ? SituationName.GetValue(situation) as string : null;
+                    if (!string.IsNullOrEmpty(name)) return name;
+                }
+            }
+            catch (Exception)
+            {
+                // Fall back to the id
+            }
+            return id.ToString();
         }
 
         public static bool IsContractVesselKey(uint key)
         {
             foreach (var e in InEditor()) if (e.Key == key) return true;
             return false;
+        }
+    }
+
+    /// <summary>Node pickers (MEGUI_NodeSelect) show the picked node's title in node bodies, not its id.</summary>
+    internal static class NodeLabels
+    {
+        private static readonly PropertyInfo TitleProperty = AccessTools.Property(typeof(MENode), "Title");
+
+        public static string Title(Guid id)
+        {
+            if (id == Guid.Empty) return "None";
+            try
+            {
+                var logic = MissionEditorLogic.Instance;
+                var mission = logic != null ? logic.EditorMission : null;
+                if (mission != null && mission.nodes != null)
+                {
+                    for (int i = 0; i < mission.nodes.Count; i++)
+                    {
+                        var node = mission.nodes.At(i);
+                        if (node == null || node.id != id) continue;
+                        string title = TitleProperty != null ? TitleProperty.GetValue(node, null) as string : null;
+                        return string.IsNullOrEmpty(title) ? "(untitled node)" : title;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // Fall through
+            }
+            return "(missing node)";
         }
     }
 
@@ -71,7 +145,7 @@ namespace ContractBuilder
                 {
                     if (options.ContainsKey(v.Key)) continue;
                     options.Add(v.Key, v.Name);
-                    labels.Add(Prefix + v.Name);
+                    labels.Add(v.Label);
                 }
                 if (labels.Count == 0) return;
                 var add = dropdown.GetType().GetMethod("AddOptions", new[] { typeof(List<string>) });

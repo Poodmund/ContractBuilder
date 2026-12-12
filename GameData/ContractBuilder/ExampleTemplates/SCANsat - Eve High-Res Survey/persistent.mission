@@ -1413,7 +1413,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,0
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -1881,7 +1881,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,250
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -1949,7 +1949,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,400
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -2017,7 +2017,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,550
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -2085,7 +2085,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,700
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -2153,7 +2153,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,850
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -2221,7 +2221,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,1000
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -2289,7 +2289,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,1150
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False

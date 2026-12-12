@@ -88,11 +88,14 @@
       <!-- Node definitions etc. shipped with the mod (repo: GameData/ContractBuilder) -->
       <ModDataFiles Include="$(MSBuildThisFileDirectory)..\..\GameData\ContractBuilder\**\*.cfg;$(MSBuildThisFileDirectory)..\..\GameData\ContractBuilder\*.version" />
       <!-- Example contracts for the Open dialog's "Example Templates" tab (missions and their craft files) -->
+      <!-- What imported projects start from (Import Contract) -->
+      <ImportFiles Include="$(MSBuildThisFileDirectory)..\..\GameData\ContractBuilder\Import\*.mission" />
       <ExampleTemplateFiles Include="$(MSBuildThisFileDirectory)..\..\GameData\ContractBuilder\ExampleTemplates\**\*.mission;$(MSBuildThisFileDirectory)..\..\GameData\ContractBuilder\ExampleTemplates\**\*.craft" />
     </ItemGroup>
     <MakeDir Directories="$(GameDataTarget)" />
     <Copy SourceFiles="@(PluginFiles)" DestinationFolder="$(GameDataTarget)" SkipUnchangedFiles="false" ContinueOnError="true" />
     <Copy SourceFiles="@(ModDataFiles)" DestinationFolder="$(KSPDir)\GameData\ContractBuilder\%(RecursiveDir)" SkipUnchangedFiles="false" ContinueOnError="true" />
+    <Copy SourceFiles="@(ImportFiles)" DestinationFolder="$(KSPDir)\GameData\ContractBuilder\Import" SkipUnchangedFiles="false" ContinueOnError="true" />
     <Copy SourceFiles="@(ExampleTemplateFiles)" DestinationFolder="$(KSPDir)\GameData\ContractBuilder\ExampleTemplates\%(RecursiveDir)" SkipUnchangedFiles="false" ContinueOnError="true" />
     <Message Importance="high" Text="Contract Builder installed to $(GameDataTarget)" />
   </Target>

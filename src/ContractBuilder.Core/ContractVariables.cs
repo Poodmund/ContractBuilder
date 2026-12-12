@@ -27,6 +27,8 @@ namespace ContractBuilder.Core
             /// <summary>Wording used in place of the variable where its value isn't known yet (e.g. "a celestial body").</summary>
             public string GenericText;
             public string Reference { get { return "@/" + Name; } }
+            /// <summary>Shared by the contract group (DATA in the CONTRACT_GROUP), not the contract's own.</summary>
+            public bool Group;
         }
 
         private static readonly Regex Identifier = new Regex("^[A-Za-z][A-Za-z0-9_]*$");
@@ -49,6 +51,8 @@ namespace ContractBuilder.Core
             return IsValidName(name) ? name : null;
         }
 
+        private static readonly Regex OtherType = new Regex(@"^[A-Za-z][A-Za-z0-9_]*(<[A-Za-z][A-Za-z0-9_]*>)?$");
+
         private static string CcType(string kind)
         {
             switch (kind)
@@ -57,8 +61,68 @@ namespace ContractBuilder.Core
                 case "Biome": return "Biome";
                 case "WholeNumber": return "int";
                 case "Text": return "string";
+                case "Kerbal": return "Kerbal";
+                case "Vessel": return "Vessel";
                 default: return "double";
             }
+        }
+
+        /// <summary>A new made-up Kerbal (Contract Configurator's NewKerbal functions).</summary>
+        public static string KerbalPreset(string gender, string trait)
+        {
+            bool anyGender = gender != "Male" && gender != "Female";
+            bool anyTrait = string.IsNullOrEmpty(trait) || trait == "Any";
+            if (anyGender && anyTrait) return "NewKerbal()";
+            if (anyTrait) return "NewKerbal(" + gender + ")";
+            if (anyGender) return "NewKerbalWithTrait(\"" + trait + "\")";
+            return "NewKerbal(" + gender + ", RandomKerbalName(" + gender + "), \"" + trait + "\")";
+        }
+
+        private static readonly string[] PlayerVesselTypes = { "Station", "Base", "Ship", "Lander", "Rover", "Probe", "Relay", "Plane" };
+
+        /// <summary>One of the player's vessels matching the filters (AllVessels() with Where).</summary>
+        public static string VesselPreset(CfgNode m, string name, string pick, IBodyInfo bodies, List<CfgNode> helpers, out string error)
+        {
+            error = null;
+            var conditions = new List<string>();
+            string type = m.GetValue("vesselKind", "Any");
+            if (type == "Any")
+            {
+                var any = new List<string>();
+                foreach (var t in PlayerVesselTypes) any.Add("v.VesselType() == " + t);
+                conditions.Add("(" + string.Join(" || ", any.ToArray()) + ")");
+            }
+            else conditions.Add("v.VesselType() == " + type);
+            switch (m.GetValue("vesselSituation", "Any"))
+            {
+                case "Orbiting": conditions.Add("v.IsOrbiting()"); break;
+                case "Landed": conditions.Add("v.IsLanded()"); break;
+                case "Splashed": conditions.Add("v.IsSplashed()"); break;
+                case "LandedOrSplashed": conditions.Add("(v.IsLanded() || v.IsSplashed())"); break;
+            }
+            string body = (m.GetValue("vesselBody") ?? "").Trim();
+            if (body.Length > 0)
+            {
+                string bodyRef = ReferenceName(body);
+                if (bodyRef == null)
+                {
+                    if (bodies != null && !bodies.Exists(body)) { error = "'" + body + "' isn't a known celestial body."; return null; }
+                    // A bare body name can't be used in an expression; a hidden helper variable holds it
+                    bodyRef = name + "_vesselBody";
+                    var helper = new CfgNode("DATA");
+                    helper.AddValue("type", "CelestialBody");
+                    helper.AddValue("hidden", true);
+                    helper.AddValue(bodyRef, body);
+                    helpers.Add(helper);
+                }
+                conditions.Add("v.CelestialBody() == @/" + bodyRef);
+            }
+            int seats = (int)Math.Round(m.GetDouble("vesselEmptySeats", 0));
+            int ports = (int)Math.Round(m.GetDouble("vesselFreePorts", 0));
+            if (seats < 0 || ports < 0) { error = "empty seats and free docking ports can't be negative."; return null; }
+            if (seats > 0) conditions.Add("v.EmptyCrewSpace() >= " + seats.ToString(CultureInfo.InvariantCulture));
+            if (ports > 0) conditions.Add("v.FreeDockingPorts() >= " + ports.ToString(CultureInfo.InvariantCulture));
+            return "AllVessels().Where(v => " + string.Join(" && ", conditions.ToArray()) + ")" + pick;
         }
 
         /// <summary>Contract Configurator expressions for the body presets (checked against CC 2.x's expression functions).</summary>
@@ -143,6 +207,21 @@ namespace ContractBuilder.Core
             string kind = m.GetValue("type", "Body");
             string mode = m.GetValue("valueMode", "Preset");
             string ccType = CcType(kind);
+            if (kind == "Other")
+            {
+                // Any Contract Configurator type (a list, ScienceSubject, Duration, bool...), from an expression
+                ccType = (m.GetValue("otherType") ?? "").Trim();
+                if (!OtherType.IsMatch(ccType))
+                {
+                    error = "Contract Variable '" + name + "': type the Contract Configurator type, e.g. List<CelestialBody>, ScienceSubject or bool.";
+                    return null;
+                }
+                if (mode != "Expression")
+                {
+                    error = "Contract Variable '" + name + "': a variable of type Other is an Expression.";
+                    return null;
+                }
+            }
             var problems = new List<string>();
             var helpersPending = new List<CfgNode>();
             string expression = null;
@@ -150,13 +229,63 @@ namespace ContractBuilder.Core
             // With "Repeat values" set, picks use SelectUnique() rather than Random(): Contract Configurator then
             // chooses among the values not already used, instead of picking at random and possibly failing the check.
             string uniqueness = m.GetValue("uniqueness", "None");
-            bool unique = uniqueness == "NotWhileActive" || uniqueness == "NeverRepeat";
+            bool unique = uniqueness != "None";
+            bool group = m.GetValue("scope", "ThisContract") == "Group";
+            if (group)
+            {
+                // Worked out once when KSP loads (before any game), so nothing that needs the player's progress
+                if (mode == "Preset")
+                {
+                    error = "Contract Variable '" + name + "': a group variable can't use a preset (presets need the player's progress, " +
+                            "and group variables are worked out when KSP loads). Use Fixed, One of, Range or Expression.";
+                    return null;
+                }
+                if (mode == "OneContractEach")
+                {
+                    error = "Contract Variable '" + name + "': 'One contract each' makes several contracts, so it can only belong to this contract.";
+                    return null;
+                }
+                if (unique)
+                {
+                    error = "Contract Variable '" + name + "': a group variable has one value for the whole group, so 'Repeat values' " +
+                            "doesn't apply. To keep contracts apart, give each contract its own variable with a ...InGroup setting.";
+                    return null;
+                }
+            }
             string pick = unique ? ".SelectUnique()" : ".Random()";
+
+            if (kind == "Kerbal" || kind == "Vessel")
+            {
+                if (group)
+                {
+                    error = "Contract Variable '" + name + "': a " + kind + " variable can only belong to this contract (group variables are " +
+                            "worked out when KSP loads, before there are any Kerbals or vessels).";
+                    return null;
+                }
+                if (mode != "Preset" && mode != "Expression")
+                {
+                    error = "Contract Variable '" + name + "': a " + kind + " variable is a Preset or an Expression.";
+                    return null;
+                }
+                if (kind == "Kerbal" && unique && mode == "Preset")
+                {
+                    error = "Contract Variable '" + name + "': a made-up Kerbal is new every time, so 'Repeat values' doesn't apply.";
+                    return null;
+                }
+            }
 
             switch (mode)
             {
                 case "Preset":
-                    if (kind == "Body") expression = BodyPreset(m.GetValue("bodyPreset", "OrbitedNotLanded"));
+                    if (kind == "Kerbal") expression = KerbalPreset(m.GetValue("kerbalGender", "Random"), m.GetValue("kerbalTrait", "Any"));
+                    else if (kind == "Vessel")
+                    {
+                        string vesselError;
+                        expression = VesselPreset(m, name, pick, bodies, helpersPending, out vesselError);
+                        if (expression == null) { error = "Contract Variable '" + name + "': " + vesselError; return null; }
+                        break;
+                    }
+                    else if (kind == "Body") expression = BodyPreset(m.GetValue("bodyPreset", "OrbitedNotLanded"));
                     else if (kind == "Biome")
                     {
                         string body = (m.GetValue("biomeBody") ?? "").Trim();
@@ -174,7 +303,7 @@ namespace ContractBuilder.Core
                         }
                         expression = BiomePreset(m.GetValue("biomePreset", "WithScienceLeft"), bodyRef);
                     }
-                    if (expression == null) { error = "Contract Variable '" + name + "': presets are only for body and biome variables."; return null; }
+                    if (expression == null) { error = "Contract Variable '" + name + "': presets are only for body, biome, Kerbal and vessel variables."; return null; }
                     if (unique && expression.EndsWith(".Random()"))
                     {
                         expression = expression.Substring(0, expression.Length - ".Random()".Length) + pick;
@@ -246,7 +375,7 @@ namespace ContractBuilder.Core
 
             if (data.Name == "DATA")
             {
-                data.AddValue("requiredValue", true);
+                data.AddValue("requiredValue", m.GetBool("required", true));
                 string title = CfgNode.SanitizeText(m.GetValue("requirementText", "")).Trim();
                 if (title.Length > 0) data.AddValue("title", title);
                 else data.AddValue("hidden", true);
@@ -254,10 +383,12 @@ namespace ContractBuilder.Core
                 {
                     case "NotWhileActive": data.AddValue("uniquenessCheck", "CONTRACT_ACTIVE"); break;
                     case "NeverRepeat": data.AddValue("uniquenessCheck", "CONTRACT_ALL"); break;
+                    case "NotWhileActiveInGroup": data.AddValue("uniquenessCheck", "GROUP_ACTIVE"); break;
+                    case "NeverRepeatInGroup": data.AddValue("uniquenessCheck", "GROUP_ALL"); break;
                 }
             }
             string generic = CfgNode.SanitizeText(m.GetValue("genericText", "")).Trim();
-            var variable = new Variable { Name = name, Kind = kind, Data = data, GenericText = generic.Length > 0 ? generic : DefaultGenericText(kind) };
+            var variable = new Variable { Name = name, Kind = kind, Data = data, GenericText = generic.Length > 0 ? generic : DefaultGenericText(kind), Group = group };
             variable.Helpers.AddRange(helpersPending);
             return variable;
         }
@@ -270,6 +401,8 @@ namespace ContractBuilder.Core
                 case "Biome": return "a biome";
                 case "Number":
                 case "WholeNumber": return "a set amount";
+                case "Kerbal": return "a Kerbal";
+                case "Vessel": return "one of your vessels";
                 default: return "a set value";
             }
         }
@@ -308,7 +441,17 @@ namespace ContractBuilder.Core
         /// <summary>Contract Configurator's Expression assignment for a counter change.</summary>
         public static string CounterAssignment(string counter, string operation, double amount)
         {
-            string a = CfgNode.FormatNumber(amount);
+            return CounterAssignment(counter, operation, CfgNode.FormatNumber(amount));
+        }
+
+        /// <summary>The counter's new value: <paramref name="amount"/> is a number or an expression (put in brackets when it's added or taken away).</summary>
+        public static string CounterAssignment(string counter, string operation, string amount)
+        {
+            string a = (amount ?? "").Trim();
+            double d;
+            bool number = double.TryParse(a, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out d);
+            if (number) a = CfgNode.FormatNumber(d);
+            else if (operation != "Set") a = "(" + a + ")";
             switch (operation)
             {
                 case "Subtract": return "$" + counter + " - " + a;

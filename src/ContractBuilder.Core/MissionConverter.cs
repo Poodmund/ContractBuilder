@@ -36,6 +36,12 @@ namespace ContractBuilder.Core
         public CfgNode Group;
         public string GroupName { get { return Group != null ? Group.GetValue("name") : null; } }
 
+        /// <summary>Group variables (DATA nodes) this contract adds to its group.</summary>
+        public readonly List<CfgNode> GroupData = new List<CfgNode>();
+
+        /// <summary>The outermost group of the group's tree (set by ContractExporter): the group file that holds it.</summary>
+        public string RootGroupName;
+
         public bool Success { get { return ContractType != null && !Report.Blocked; } }
 
         public string ToConfigText()
@@ -78,7 +84,7 @@ namespace ContractBuilder.Core
         // Small helper types
         // ------------------------------------------------------------------
 
-        private enum TriggerKind { Accepted, ParamCompleted, Success, Failed }
+        private enum TriggerKind { Accepted, ParamCompleted, ParamFailed, Success, Failed }
 
         private struct Trigger
         {
@@ -92,6 +98,18 @@ namespace ContractBuilder.Core
             /// <summary>Success, remembering the objective whose completion finished this path (for end-node payouts).</summary>
             public static Trigger Succeeded(string lastParam) { return new Trigger { Kind = TriggerKind.Success, Param = lastParam }; }
             public static Trigger Failed() { return new Trigger { Kind = TriggerKind.Failed }; }
+
+            /// <summary>
+            /// When an objective fails. FailsContract: its failing also fails the contract (a failure branch, or an
+            /// objective that isn't optional), so effects Contract Configurator can't tie to a parameter failing can fall
+            /// back to "when the contract fails".
+            /// </summary>
+            public static Trigger FailedParam(string p, bool failsContract)
+            {
+                return new Trigger { Kind = TriggerKind.ParamFailed, Param = p, FailsContract = failsContract };
+            }
+
+            public bool FailsContract;
         }
 
         /// <summary>
@@ -151,6 +169,8 @@ namespace ContractBuilder.Core
         private readonly List<CfgNode> behaviours = new List<CfgNode>();
         private readonly Dictionary<string, CfgNode> paramsByName = new Dictionary<string, CfgNode>();
         private readonly Dictionary<string, double> paramFunds = new Dictionary<string, double>();
+        /// <summary>Penalties (positive amounts) for objectives failing, from Change Funds on a failure path.</summary>
+        private readonly Dictionary<string, double> paramFailureFunds = new Dictionary<string, double>();
         private readonly Dictionary<string, string> nodeCompletionParam = new Dictionary<string, string>();
         private readonly HashSet<string> usedNames = new HashSet<string>();
         private readonly HashSet<string> compiledFailures = new HashSet<string>();
@@ -160,6 +180,8 @@ namespace ContractBuilder.Core
         private CfgNode dialogBehaviour;
         private CfgNode orbitGenerator;
         private int generatedOrbits;
+        /// <summary>Reach Generated Orbit nodes' orbits in the OrbitGenerator, by node id (Use Variables changes their body).</summary>
+        private readonly Dictionary<string, CfgNode> generatedOrbitBlocks = new Dictionary<string, CfgNode>();
 
         /// <summary>
         /// Adds a waypoint (WAYPOINT, PQS_CITY, RANDOM_WAYPOINT...) to the contract's one WaypointGenerator and returns
@@ -171,6 +193,180 @@ namespace ContractBuilder.Core
             waypointBehaviour.AddNode(waypoint);
             return waypointCount++;
         }
+
+        /// <summary>Visit Location's "Show the waypoint": after an objective (resolved once every objective is built).</summary>
+        private void AddWaypointReveal(CfgNode waypoint, CfgNode t, MissionNode node, string nodeName = "Visit Location")
+        {
+            if (t.GetValue("reveal", "Always") != "AfterObjective") return;
+            clockLinks.Add(new ClockLink { Param = waypoint, NodeId = t.GetValue("revealNode"), Key = "parameter", What = "appear", Owner = node, Waypoint = true,
+                                           NodeName = nodeName });
+        }
+
+        /// <summary>Specify Waypoint nodes, in node order, and the number of each one's waypoint.</summary>
+        private readonly List<KeyValuePair<MissionNode, CfgNode>> waypointNodes = new List<KeyValuePair<MissionNode, CfgNode>>();
+        private readonly Dictionary<string, int> waypointIndexOf = new Dictionary<string, int>();
+        /// <summary>Other mods' icons already noted in the report (once each).</summary>
+        private readonly HashSet<string> notedIcons = new HashSet<string>();
+
+        /// <summary>
+        /// The Specify Waypoint nodes' waypoints, first in the WaypointGenerator and in node order (so a waypoint's number, which
+        /// Visit Waypoint and other waypoints use, doesn't depend on the rest of the contract).
+        /// </summary>
+        private void BuildWaypointNodes()
+        {
+            for (int i = 0; i < waypointNodes.Count; i++) waypointIndexOf[waypointNodes[i].Key.Id] = i;
+
+            // The waypoint list's own name, for expressions such as @/Sites.Waypoints() (the Specify Waypoint nodes that give one must agree)
+            string listName = null;
+            foreach (var kv in waypointNodes)
+            {
+                string own = (kv.Value.GetValue("listName") ?? "").Trim();
+                if (own.Length == 0) continue;
+                if (listName == null)
+                {
+                    listName = own;
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(own, "^[A-Za-z_][A-Za-z0-9_]*$"))
+                        report.Error(kv.Key, "Specify Waypoint: the waypoint list's name can only have letters, digits and _ (and can't start with a digit).");
+                    else if (!usedNames.Add(own))
+                        report.Error(kv.Key, "Specify Waypoint: the waypoint list's name " + own + " is already used by something else in the contract.");
+                    else
+                    {
+                        waypointBehaviour = new CfgNode("BEHAVIOUR");
+                        waypointBehaviour.AddValue("name", own);
+                        waypointBehaviour.AddValue("type", "WaypointGenerator");
+                        behaviours.Add(waypointBehaviour);
+                        // (expressions use it as @/name)
+                        helperVariables.Add(own);
+                    }
+                }
+                else if (own != listName)
+                    report.Error(kv.Key, "Specify Waypoint: the waypoint list is called " + listName + " in another Specify Waypoint node; use the same name (or leave it empty here).");
+            }
+            foreach (var kv in waypointNodes)
+            {
+                var node = kv.Key;
+                var a = kv.Value;
+                string kind = a.GetValue("kind", "Fixed");
+                string type = kind == "KnownPlace" ? "PQS_CITY" : kind == "Random" ? "RANDOM_WAYPOINT" : kind == "RandomNear" ? "RANDOM_WAYPOINT_NEAR" : "WAYPOINT";
+                var wp = new CfgNode(type);
+                string name = CfgNode.SanitizeText(a.GetValue("waypointName") ?? "").Trim();
+                if (name.Length > 0) wp.AddValue("name", name);
+
+                // The body: an expression, the known place's, the one picked, or (none) the contract's
+                string bodyExpression = CfgNode.SanitizeText(a.GetValue("bodyExpression") ?? "").Trim();
+                string place = (a.GetValue("place") ?? "").Trim();
+                int bar = place.IndexOf('|');
+                if (bodyExpression.Length > 0) wp.AddValue("targetBody", bodyExpression);
+                else if (kind == "KnownPlace")
+                {
+                    if (bar <= 0) { report.Error(node, "Specify Waypoint: pick a known place."); continue; }
+                    if (!CheckBody(place.Substring(0, bar), node)) continue;
+                    wp.AddValue("targetBody", place.Substring(0, bar));
+                }
+                else
+                {
+                    string body = (a.GetValue("body") ?? "").Trim();
+                    if (body.Length > 0)
+                    {
+                        if (!CheckBody(body, node)) continue;
+                        wp.AddValue("targetBody", body);
+                    }
+                }
+
+                switch (kind)
+                {
+                    case "KnownPlace":
+                    {
+                        if (bar <= 0 || bar == place.Length - 1) { report.Error(node, "Specify Waypoint: pick a known place."); continue; }
+                        wp.AddValue("pqsCity", place.Substring(bar + 1));
+                        string offset = CfgNode.SanitizeText(a.GetValue("offset") ?? "").Trim();
+                        if (offset.Length > 0) wp.AddValue("pqsOffset", offset);
+                        break;
+                    }
+                    case "Random":
+                        wp.AddValue("waterAllowed", a.GetBool("waterAllowed", true));
+                        if (a.GetBool("forceEquatorial", false)) wp.AddValue("forceEquatorial", true);
+                        break;
+                    case "RandomNear":
+                    {
+                        string near = CfgNode.SanitizeText(a.GetValue("nearIndex") ?? "").Trim();
+                        if (near.Length == 0)
+                        {
+                            string id = a.GetValue("nearWaypoint");
+                            int index;
+                            if (string.IsNullOrEmpty(id) || !waypointIndexOf.TryGetValue(id, out index) || id == node.Id)
+                            {
+                                report.Error(node, "Specify Waypoint: for RandomNear, pick another Specify Waypoint node in 'Near waypoint' (or type its number).");
+                                continue;
+                            }
+                            near = index.ToString(CultureInfo.InvariantCulture);
+                        }
+                        wp.AddValue("nearIndex", near);
+                        string min, max;
+                        if (!NumberOrExpression(a, "minDistance", "0", 0, double.MaxValue, node, "the min. distance", out min) ||
+                            !NumberOrExpression(a, "maxDistance", "10000", 0, double.MaxValue, node, "the max. distance", out max)) continue;
+                        wp.AddValue("minDistance", min);
+                        wp.AddValue("maxDistance", max);
+                        wp.AddValue("waterAllowed", a.GetBool("waterAllowed", true));
+                        break;
+                    }
+                    default:
+                    {
+                        string lat = CfgNode.SanitizeText(a.GetValue("latitude") ?? "").Trim();
+                        string lon = CfgNode.SanitizeText(a.GetValue("longitude") ?? "").Trim();
+                        if (lat.Length == 0 || lon.Length == 0) { report.Error(node, "Specify Waypoint: type the latitude and longitude."); continue; }
+                        wp.AddValue("latitude", lat);
+                        wp.AddValue("longitude", lon);
+                        if (a.GetBool("underwater", false)) wp.AddValue("underwater", true);
+                        break;
+                    }
+                }
+
+                string altitude = CfgNode.SanitizeText(a.GetValue("altitude") ?? "").Trim();
+                // (none: Contract Configurator picks a random height)
+                if (altitude.Length > 0) wp.AddValue("altitude", altitude);
+
+                string iconPath = CfgNode.SanitizeText(a.GetValue("iconPath") ?? "").Trim();
+                if (iconPath.Length > 0)
+                {
+                    wp.AddValue("icon", iconPath);
+                    if (notedIcons.Add(iconPath))
+                        report.Note(node, "Specify Waypoint: the icon " + iconPath + " is another mod's texture, so the contract needs that mod installed for it to show.");
+                }
+                else wp.AddValue("icon", a.GetValue("icon", "marker"));
+
+                switch (a.GetValue("reveal", "Always"))
+                {
+                    case "Never":
+                        wp.AddValue("hidden", true);
+                        break;
+                    case "Expression":
+                    {
+                        string hidden = CfgNode.SanitizeText(a.GetValue("hiddenExpression") ?? "").Trim();
+                        if (hidden.Length == 0) { report.Error(node, "Specify Waypoint: type the expression it's hidden while (or pick another 'Show the waypoint')."); continue; }
+                        wp.AddValue("hidden", hidden);
+                        break;
+                    }
+                    case "AfterObjective":
+                        AddWaypointReveal(wp, a, node, "Specify Waypoint");
+                        break;
+                }
+                AddWaypoint(wp);
+            }
+        }
+
+        private static List<string> SplitNames(string text)
+        {
+            var list = new List<string>();
+            foreach (var part in (text ?? "").Split(','))
+            {
+                string name = CfgNode.SanitizeText(part).Trim();
+                if (name.Length > 0) list.Add(name);
+            }
+            return list;
+        }
+
+        private static string FirstName(List<string> names) { return names.Count > 0 ? names[0] : null; }
 
         private static CfgNode NewWaypoint(string type, string body, string name, string icon, bool hidden)
         {
@@ -214,13 +410,19 @@ namespace ContractBuilder.Core
         }
 
         /// <summary>Visit Location's VisitWaypoint, plus "landed there" when asked for.</summary>
-        private void AddVisitWaypoint(MappedTest m, CfgNode t, MissionNode node, int index, string body)
+        private void AddVisitWaypoints(MappedTest m, CfgNode t, MissionNode node, int index, int count, string body)
         {
-            var visit = NewParameter("VisitWaypoint", node.DisplayName);
-            visit.AddValue("index", index);
             double d = t.GetDouble("distance", 0);
-            if (d > 0) visit.AddValue("distance", d);
-            m.Params.Add(visit);
+            for (int i = 0; i < count; i++)
+            {
+                var visit = NewParameter("VisitWaypoint", count > 1 ? node.DisplayName + " " + (i + 1) : node.DisplayName);
+                visit.AddValue("index", index + i);
+                if (d > 0) visit.AddValue("distance", d);
+                if (t.GetBool("showMessages", false)) visit.AddValue("showMessages", true);
+                // Several waypoints: each stays visited once reached (they can't all be reached at the same moment).
+                if (count > 1) visit.AddValue("disableOnStateChange", true);
+                m.Params.Add(visit);
+            }
             if (t.GetBool("mustBeLanded", false))
             {
                 var rs = NewParameter("ReachState", node.DisplayName + " landed");
@@ -243,7 +445,34 @@ namespace ContractBuilder.Core
             }
             return Math.Max(0, altitudeAsl - terrain);
         }
-        private int passengerGroups;
+        /// <summary>
+        /// Carry Passengers nodes' SpawnPassengers and HasPassengers. Contract Configurator numbers the Kerbals of every
+        /// behaviour that spawns any (passengers, Spawn Kerbal, Spawn Vessel's crew) in one list, in behaviour order, and
+        /// HasPassengers / RecoverKerbal pick theirs by position in it (index, count). See ResolvePassengers.
+        /// </summary>
+        private sealed class PassengerSpawn
+        {
+            public CfgNode Behaviour, Param;
+            public MissionNode Node;
+            /// <summary>How many it spawns (a number, or an expression), or null when they're a variable's Kerbals.</summary>
+            public string Count;
+            /// <summary>Count is a plain number.</summary>
+            public bool Fixed = true;
+            /// <summary>The variable whose Kerbals they are (@/name), or null.</summary>
+            public string Variable;
+            /// <summary>Position of its first passenger in Contract Configurator's list (set by ResolvePassengers).</summary>
+            public int Index;
+        }
+
+        private sealed class PassengerRecovery
+        {
+            public CfgNode Param;
+            public string NodeId;
+            public MissionNode Owner;
+        }
+
+        private readonly List<PassengerSpawn> passengerSpawns = new List<PassengerSpawn>();
+        private readonly List<PassengerRecovery> passengerRecoveries = new List<PassengerRecovery>();
         private CfgNode waypointBehaviour;
         private CfgNode spawnKerbalBehaviour;
         private int waypointCount;
@@ -257,6 +486,8 @@ namespace ContractBuilder.Core
             public bool FromEarlierContract;
             public bool Distinct;
             public MissionNode Node;
+            /// <summary>Identified by a docking: the id of the Docking objective whose docked vessel it becomes.</summary>
+            public string DockingNodeId;
         }
 
         /// <summary>Contract vessels by their picker id (see ContractNodes.ContractVesselKey).</summary>
@@ -264,6 +495,41 @@ namespace ContractBuilder.Core
         private readonly Dictionary<string, ContractVesselInfo> contractVesselsByName = new Dictionary<string, ContractVesselInfo>();
         /// <summary>Contract vessels whose defining vessel group has been written.</summary>
         private readonly HashSet<string> definedContractVessels = new HashSet<string>();
+        /// <summary>Contract vessels named as the other vessel of a two-vessel test (docking, distance...), and the first node to do so.</summary>
+        private readonly Dictionary<string, MissionNode> otherSideContractVessels = new Dictionary<string, MissionNode>();
+
+        private void NoteOtherSide(VesselRef vessel, MissionNode node)
+        {
+            if (vessel != null && vessel.Kind == VesselKind.Contract && !otherSideContractVessels.ContainsKey(vessel.Name))
+            {
+                otherSideContractVessels[vessel.Name] = node;
+            }
+        }
+
+        /// <summary>
+        /// A contract vessel this contract introduces that's only ever the other vessel of a test is never identified,
+        /// so that test could never be completed.
+        /// </summary>
+        private void CheckReferencedContractVessels()
+        {
+            foreach (var pair in otherSideContractVessels)
+            {
+                ContractVesselInfo info;
+                if (!contractVesselsByName.TryGetValue(pair.Key, out info) || info.FromEarlierContract) continue;
+                if (definedContractVessels.Contains(pair.Key)) continue;
+                if (info.DockingNodeId != null)
+                {
+                    if (info.DockingNodeId.Length > 0)
+                    {
+                        report.Error(pair.Value, "'" + pair.Key + "' is the vessel made by a docking, but that docking isn't part of the contract.");
+                    }
+                    continue;
+                }
+                report.Error(pair.Value, "'" + pair.Key + "' is never identified: no objective is about it, so this test can " +
+                                         "never be completed. Add an objective about '" + pair.Key + "' (e.g. New Vessel or " +
+                                         "Reach Orbit) that comes before this one, or set it as this node's own vessel.");
+            }
+        }
         /// <summary>In a same-vessel logic group: the vessel its group tracks (objectives about it are flattened into it).</summary>
         private VesselRef flattenVessel;
         private bool insideBranch;
@@ -291,8 +557,9 @@ namespace ContractBuilder.Core
             result.Report = report;
             report.MissionTitle = mission.Title;
 
-            string baseName = !string.IsNullOrEmpty(options.ContractNameOverride)
-                ? options.ContractNameOverride
+            string settingsName = SettingsContractName();
+            string baseName = !string.IsNullOrEmpty(options.ContractNameOverride) ? options.ContractNameOverride
+                : !string.IsNullOrEmpty(settingsName) ? settingsName
                 : mission.Title;
             // Stock missions use localization tags as titles; fall back to the mission's folder name
             if (string.IsNullOrEmpty(baseName) || baseName.StartsWith("#"))
@@ -317,6 +584,7 @@ namespace ContractBuilder.Core
             bool hasLoops = CheckForLoops();
             ReadContractNodes();
             ClassifyModules();
+            CheckEndNodes();
             ComputeEffectiveGroups();
 
             // Walking a looping graph would never end; the loop errors already block the export.
@@ -343,9 +611,18 @@ namespace ContractBuilder.Core
             // active from acceptance and completable in any order (outside the sequence).
             var parallelItems = CompileFreeObjectives(accept);
 
+            foreach (var f in deferredFailures) CompileFailure(f.Key, f.Value);
             CompileCatchAlls();
             ApplyAllObjectiveOptions();
             ApplyAllUseVariables();
+            ApplyAllRepeats();
+            ReadCustomConfigs();
+            ResolveClockLinks();
+            CheckReferencedContractVessels();
+            foreach (var so in spawnOptions.Values)
+            {
+                if (!so.Used) report.Warn(so.Node, "Spawn Options: '" + so.SpawnName + "' isn't spawned by the contract, so these options aren't used.");
+            }
 
             if (report.Blocked) return result;
 
@@ -358,8 +635,35 @@ namespace ContractBuilder.Core
 
             result.ContractType = BuildContractType(mainItems, parallelItems);
             CheckModDependencies();
-            if (result.ContractType != null) CheckVariableReferences(result.ContractType);
+            if (result.ContractType != null)
+            {
+                ReplaceKerbalStandIns(result.ContractType);
+                CheckVariableReferences(result.ContractType);
+                if (targetBodyUse != null && string.IsNullOrEmpty(result.ContractType.GetValue("targetBody")))
+                {
+                    report.Warn(null, "'@/targetBody' is used (in " + targetBodyUse + "), but Contract Settings has no Target body, so it's " +
+                                      "nothing (and a number worked out from it is 0). Pick a Target body, or use another body, e.g. HomeWorld().");
+                }
+                MoveGroupVariables();
+                QuoteLeadingExpressions(result.ContractType, null);
+            }
             return result;
+        }
+
+        /// <summary>Contract Settings' "Contract name", without a CB_ the export adds anyway (null if empty or no node).</summary>
+        private string SettingsContractName()
+        {
+            foreach (var node in mission.NodeOrder)
+            {
+                foreach (var action in node.Actions)
+                {
+                    if (action.GetValue("name") != ContractNodes.SettingsModule) continue;
+                    string name = CfgNode.SanitizeText(action.GetValue("contractName") ?? "").Trim();
+                    if (name.StartsWith("CB_", StringComparison.Ordinal)) name = name.Substring(3);
+                    if (name.Length > 0) return name;
+                }
+            }
+            return null;
         }
 
         /// <summary>Works out which mods the contract needs and checks them against the game's.</summary>
@@ -422,6 +726,7 @@ namespace ContractBuilder.Core
                         {
                             settings = action;
                             settingsNode = node;
+                            contractSettingsNode = node;
                         }
                         else
                         {
@@ -432,6 +737,14 @@ namespace ContractBuilder.Core
                     else if (name == ContractNodes.ContractVessel)
                     {
                         ReadContractVessel(node, action);
+                    }
+                    else if (name == ContractNodes.SpawnOptions)
+                    {
+                        ReadSpawnOptions(node, action);
+                    }
+                    else if (name == ContractNodes.Waypoint)
+                    {
+                        waypointNodes.Add(new KeyValuePair<MissionNode, CfgNode>(node, action));
                     }
                     else if (name == ContractNodes.ContractGroup)
                     {
@@ -456,6 +769,7 @@ namespace ContractBuilder.Core
             }
 
             AssembleRequirementGroups();
+            BuildWaypointNodes();
 
             if (settings != null) ContractNodes.ApplySettings(settings, options);
             else report.Note(null, "No Contract Settings node, so default rewards and offer settings were used.");
@@ -473,6 +787,39 @@ namespace ContractBuilder.Core
                 else options.GameDataFolder = folder;
             }
             result.GameDataFolder = options.GameDataFolder;
+        }
+
+        private HashSet<string> spawnedByCustomConfig;
+
+        /// <summary>
+        /// Whether a SpawnVessel behaviour typed into a Custom Config node spawns a vessel of this name (e.g. an imported
+        /// contract's own vessels): such a vessel is made by the contract, so it needn't exist when the contract is offered.
+        /// </summary>
+        private bool SpawnedByCustomConfig(string name)
+        {
+            if (spawnedByCustomConfig == null)
+            {
+                spawnedByCustomConfig = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var n in mission.NodeOrder)
+                {
+                    foreach (var action in n.Actions)
+                    {
+                        if (action.GetValue("name") != ContractNodes.CustomConfig) continue;
+                        var cfg = action.GetNode(ContractNodes.RawConfigNode);
+                        if (cfg == null) continue;
+                        foreach (var b in cfg.GetNodes("BEHAVIOUR"))
+                        {
+                            if (b.GetValue("type") != "SpawnVessel") continue;
+                            foreach (var v in b.GetNodes("VESSEL"))
+                            {
+                                string spawned = v.GetValue("name");
+                                if (!string.IsNullOrEmpty(spawned)) spawnedByCustomConfig.Add(CfgNode.SanitizeText(spawned));
+                            }
+                        }
+                    }
+                }
+            }
+            return spawnedByCustomConfig.Contains(name);
         }
 
         private void ReadContractVessel(MissionNode node, CfgNode action)
@@ -501,17 +848,45 @@ namespace ContractBuilder.Core
                     return;
                 }
             }
+            string source = action.GetValue("source", "ThisContract");
             var info = new ContractVesselInfo
             {
                 Name = name,
-                FromEarlierContract = action.GetValue("source", "ThisContract") == "EarlierContract",
+                FromEarlierContract = source == "EarlierContract",
                 Distinct = action.GetBool("distinct", true),
                 Node = node,
             };
             contractVessels[ContractNodes.ContractVesselKey(node.Id).ToString(CultureInfo.InvariantCulture)] = info;
             contractVesselsByName[name] = info;
+            if (source == "Docking")
+            {
+                // The docked vessel is made of other contract vessels, so it can't be kept apart from them.
+                info.Distinct = false;
+                string dockId = action.GetValue("dockingNode");
+                var dock = string.IsNullOrEmpty(dockId) || dockId == Guid.Empty.ToString() ? null : mission.Get(dockId);
+                bool isDocking = false;
+                if (dock != null)
+                {
+                    foreach (var t in dock.AllTests)
+                    {
+                        string tn = t.GetValue("name");
+                        if (tn == "TestCBDocking" || tn == "TestPartDocking") isDocking = true;
+                    }
+                }
+                // Set even when the pick is wrong, so objectives about it aren't also defined as a new vessel.
+                info.DockingNodeId = isDocking ? dock.Id : "";
+                if (!isDocking)
+                {
+                    report.Error(node, "Contract Vessel '" + name + "': pick the Docking objective whose docked vessel it becomes " +
+                                       "(Identified by Docking).");
+                }
+            }
 
-            if (info.FromEarlierContract)
+            if (info.FromEarlierContract && SpawnedByCustomConfig(name))
+            {
+                report.Note(node, "'" + name + "' is spawned by this contract (a SpawnVessel in Custom Config), so it doesn't have to exist when the contract is offered.");
+            }
+            else if (info.FromEarlierContract)
             {
                 // Only offer the contract while that vessel still exists.
                 var req = new CfgNode("REQUIREMENT");
@@ -522,6 +897,212 @@ namespace ContractBuilder.Core
                 builtRequirements.Add(new BuiltRequirement { Node = node, Module = action, Requirement = req });
                 report.Note(node, "'" + name + "' comes from an earlier contract, so this contract is only offered while it exists.");
             }
+        }
+
+        // ------------------------------------------------------------------
+        // Spawn Options
+        // ------------------------------------------------------------------
+
+        private sealed class SpawnOptionsInfo
+        {
+            public CfgNode Options;
+            public MissionNode Node;
+            public string SpawnName;
+            public bool Used;
+        }
+
+        private MissionNode contractSettingsNode;
+
+        /// <summary>Roster Kerbals replaced by a Kerbal variable (Spawn Options), by name.</summary>
+        private readonly Dictionary<string, string> kerbalStandIns = new Dictionary<string, string>();
+
+        /// <summary>Every mention of a stood-in Kerbal's name becomes its variable.</summary>
+        private void ReplaceKerbalStandIns(CfgNode node)
+        {
+            if (kerbalStandIns.Count == 0) return;
+            for (int i = 0; i < node.Values.Count; i++)
+            {
+                var kv = node.Values[i];
+                if (string.IsNullOrEmpty(kv.Value)) continue;
+                string text = kv.Value;
+                foreach (var pair in kerbalStandIns) text = text.Replace(pair.Key, pair.Value);
+                if (text != kv.Value) node.Values[i] = new KeyValuePair<string, string>(kv.Key, text);
+            }
+            foreach (var child in node.Nodes) ReplaceKerbalStandIns(child);
+        }
+
+        /// <summary>Text values Contract Configurator reads as text with variables in it.</summary>
+        private static readonly HashSet<string> TextKeys = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "title", "genericTitle", "description", "genericDescription", "synopsis", "completedMessage",
+            "notes", "text", "message", "topic", "subject"
+        };
+
+        /// <summary>Nodes whose "name" is a display name (vessels, waypoints) rather than an identifier.</summary>
+        private static readonly HashSet<string> NamedTextNodes = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "VESSEL", "WAYPOINT", "RANDOM_WAYPOINT", "RANDOM_WAYPOINT_NEAR", "PQS_WAYPOINT"
+        };
+
+        private static readonly System.Text.RegularExpressions.Regex PureReference = new System.Text.RegularExpressions.Regex(@"^@[\w/:.]+(\([^()]*\)[\w/:.]*)*$");
+        private static readonly System.Text.RegularExpressions.Regex LeadingFunction = new System.Text.RegularExpressions.Regex(@"^\w[\w\d]*\(");
+
+        /// <summary>
+        /// Contract Configurator reads text that starts with "@..." (or "Name(") as one whole expression, so
+        /// "@/stranded is stuck in orbit." fails to load. Putting the text in quotes makes it ordinary text
+        /// again, with the variables still filled in.
+        /// </summary>
+        private void QuoteLeadingExpressions(CfgNode node, string nodeName)
+        {
+            for (int i = 0; i < node.Values.Count; i++)
+            {
+                var kv = node.Values[i];
+                bool isText = TextKeys.Contains(kv.Key) || (kv.Key == "name" && nodeName != null && NamedTextNodes.Contains(nodeName));
+                if (!isText || string.IsNullOrEmpty(kv.Value)) continue;
+                string text = kv.Value.Trim();
+                if (text.StartsWith("\"")) continue;
+                if (!(text.StartsWith("@") && !PureReference.IsMatch(text)) && !LeadingFunction.IsMatch(text)) continue;
+                if (LooksLikeExpression(text)) continue;
+                if (text.IndexOf('"') >= 0)
+                {
+                    // A quote inside would end the text early, so use typographic quotes instead.
+                    var sb = new System.Text.StringBuilder();
+                    bool open = true;
+                    foreach (char c in text)
+                    {
+                        if (c == '"') { sb.Append(open ? '\u201C' : '\u201D'); open = !open; }
+                        else sb.Append(c);
+                    }
+                    text = sb.ToString();
+                    report.Note(null, "The " + kv.Key + " starts with a variable, so its straight quotes (\") were changed to curly ones (\u201C \u201D).");
+                }
+                node.Values[i] = new KeyValuePair<string, string>(kv.Key, "\"" + text + "\"");
+            }
+            foreach (var child in node.Nodes) QuoteLeadingExpressions(child, child.Name);
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex QuotedText = new System.Text.RegularExpressions.Regex("\"[^\"]*\"");
+        private static readonly System.Text.RegularExpressions.Regex ExpressionOperator =
+            new System.Text.RegularExpressions.Regex(@"==|!=|>=|<=|&&|\|\||\?[^?]*\s:");
+
+        /// <summary>
+        /// Text meant as a whole expression, e.g. @/count >= 2 ? @/name : "none" (a comparison, a choice or a logical
+        /// operator outside quotes), which must stay as it is.
+        /// </summary>
+        private static bool LooksLikeExpression(string text)
+        {
+            return ExpressionOperator.IsMatch(QuotedText.Replace(text, "\"\""));
+        }
+
+        /// <summary>Spawn Options nodes by the id of the Spawn Vessel / Spawn Kerbal node they change.</summary>
+        private readonly Dictionary<string, SpawnOptionsInfo> spawnOptions = new Dictionary<string, SpawnOptionsInfo>();
+
+        private void ReadSpawnOptions(MissionNode node, CfgNode action)
+        {
+            string id = action.GetValue("spawnNode");
+            var target = string.IsNullOrEmpty(id) || id == Guid.Empty.ToString() ? null : mission.Get(id);
+            bool isSpawn = false;
+            if (target != null)
+            {
+                foreach (var a in target.Actions)
+                {
+                    string n = a.GetValue("name");
+                    if (n == "ActionCreateVessel" || n == "ActionCreateKerbal") isSpawn = true;
+                }
+            }
+            if (!isSpawn)
+            {
+                report.Error(node, "Spawn Options: pick the Spawn Vessel or Spawn Kerbal node these options are for.");
+                return;
+            }
+            SpawnOptionsInfo other;
+            if (spawnOptions.TryGetValue(target.Id, out other))
+            {
+                report.Error(node, "Spawn Options: '" + other.Node.DisplayName + "' already has options for '" + target.DisplayName + "'; use one Spawn Options node per spawn.");
+                return;
+            }
+            spawnOptions[target.Id] = new SpawnOptionsInfo { Options = action, Node = node, SpawnName = target.DisplayName };
+
+            // A single part (or another mod's craft file) or a new name changes the spawned vessel as objectives see
+            // it: spawned (not one the player builds) and under that name.
+            string singlePart = (action.GetValue("singlePart") ?? "").Trim();
+            if (singlePart.Length == 0) singlePart = (action.GetValue("craftFile") ?? "").Trim();
+            string newName = CfgNode.SanitizeText(action.GetValue("vesselName") ?? "").Trim();
+            foreach (var a in target.Actions)
+            {
+                if (a.GetValue("name") != "ActionCreateVessel") continue;
+                var vs = a.GetNode("VESSELSITUATION");
+                string pid = vs != null ? vs.GetValue("persistentId", "") : "";
+                MissionVessel mv;
+                if (string.IsNullOrEmpty(pid) || !mission.Vessels.TryGetValue(pid, out mv)) continue;
+                if (singlePart.Length > 0)
+                {
+                    mv.PlayerCreated = false;
+                    // The editor makes a Player Built vessel the mission's starting vessel (the player's vessel);
+                    // spawned as a part, it isn't.
+                    if (mission.StartVesselId == pid) mission.StartVesselId = "";
+                }
+                if (newName.Length > 0) mv.Name = newName;
+            }
+        }
+
+        private CfgNode SpawnOptionsFor(MissionNode spawn)
+        {
+            SpawnOptionsInfo info;
+            if (spawn == null || !spawnOptions.TryGetValue(spawn.Id, out info)) return null;
+            info.Used = true;
+            return info.Options;
+        }
+
+        private MissionNode SpawnOptionsNode(MissionNode spawn)
+        {
+            SpawnOptionsInfo info;
+            return spawn != null && spawnOptions.TryGetValue(spawn.Id, out info) ? info.Node : spawn;
+        }
+
+        /// <summary>
+        /// Spawn Options' known place: pqsCity (+ pqsOffset) in place of the spawn's latitude/longitude. False on an error.
+        /// </summary>
+        private bool ApplySpawnPlace(CfgNode so, CfgNode target, MissionNode spawn, bool landed)
+        {
+            string place = (so.GetValue("place") ?? "").Trim();
+            if (place.Length == 0) return true;
+            var optionsNode = SpawnOptionsNode(spawn);
+            if (!landed)
+            {
+                report.Error(optionsNode, "Spawn Options: a known place only works for a landed spawn; '" + spawn.DisplayName + "' isn't landed.");
+                return false;
+            }
+            int bar = place.IndexOf('|');
+            if (bar <= 0) { report.Error(optionsNode, "Spawn Options: pick a known place."); return false; }
+            string body = place.Substring(0, bar), city = place.Substring(bar + 1);
+            if (!CheckBody(body, optionsNode)) return false;
+            if (locationRefs.ContainsKey(spawn.Id))
+            {
+                // Use Variables can't move a spawn that's at a known place.
+                locationRefs.Remove(spawn.Id);
+            }
+            target.RemoveValue("lat");
+            target.RemoveValue("lon");
+            target.RemoveValue("targetBody");
+            target.AddValue("targetBody", body);
+            target.AddValue("pqsCity", city);
+            string offset = (so.GetValue("offset") ?? "").Trim();
+            if (offset.Length > 0 && offset.Replace(" ", "") != "0,0,0")
+            {
+                var parts = offset.Split(',');
+                double x, y, z;
+                if (parts.Length != 3 ||
+                    !double.TryParse(parts[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out x) ||
+                    !double.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out y) ||
+                    !double.TryParse(parts[2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out z))
+                {
+                    report.Error(optionsNode, "Spawn Options: the offset must be three numbers in metres, e.g. 0, 50, 0.");
+                    return false;
+                }
+                target.AddValue("pqsOffset", string.Format(CultureInfo.InvariantCulture, "{0},{1},{2}", x, y, z));
+            }
+            return true;
         }
 
         private VesselRef ContractVesselRef(ContractVesselInfo info)
@@ -555,7 +1136,13 @@ namespace ContractBuilder.Core
         {
             ContractVesselInfo info;
             contractVesselsByName.TryGetValue(vesselName, out info);
-            if (info != null && !info.FromEarlierContract && definedContractVessels.Add(vesselName))
+            if (info != null && !string.IsNullOrEmpty(info.DockingNodeId) && !definedContractVessels.Contains(vesselName))
+            {
+                var dock = mission.Get(info.DockingNodeId);
+                report.Error(node, "'" + vesselName + "' is the vessel made by the docking in '" + (dock != null ? dock.DisplayName : "?") +
+                                   "', so objectives about it must come after that docking.");
+            }
+            if (info != null && !info.FromEarlierContract && info.DockingNodeId == null && definedContractVessels.Add(vesselName))
             {
                 group.AddValue("define", vesselName);
                 AddDistinctChecks(group, info, node);
@@ -588,7 +1175,8 @@ namespace ContractBuilder.Core
                 if (n == null || n == join || !seen.Add(n.Id)) continue;
                 foreach (var t in n.AllTests)
                 {
-                    string id = t.GetValue("vesselID");
+                    // (a Distance test is about the vessel it measures from)
+                    string id = t.GetValue("vesselID") ?? (t.GetValue("name") == "TestDistance" ? t.GetValue("distanceFromVesselID") : null);
                     if (string.IsNullOrEmpty(id) || id == "0") continue;
                     ContractVesselInfo cv;
                     if (contractVessels.TryGetValue(id, out cv))
@@ -636,6 +1224,15 @@ namespace ContractBuilder.Core
                         continue;
                     }
                     variables[v.Name] = v;
+                    if (v.Kind == "Vessel")
+                    {
+                        // Picked in vessel pickers like a Contract Vessel from an earlier contract: objectives use
+                        // "vessel = @/name" (never define it), and the variable's requiredValue keeps the contract
+                        // from being offered when no vessel matches.
+                        var info = new ContractVesselInfo { Name = v.Reference, FromEarlierContract = true, Distinct = false, Node = node };
+                        contractVessels[ContractNodes.ContractVesselKey(node.Id).ToString(CultureInfo.InvariantCulture)] = info;
+                        contractVesselsByName[info.Name] = info;
+                    }
                     foreach (var h in v.Helpers)
                         foreach (var kv in h.Values)
                             if (kv.Key != "type" && kv.Key != "hidden") helperVariables.Add(kv.Key);
@@ -714,12 +1311,727 @@ namespace ContractBuilder.Core
                     }
                     int bodies = 0, biomes = 0;
                     if (body != null) bodies = ReplaceInParameters(param, "targetBody", "@/" + body, false);
+                    CfgNode orbitBlock;
+                    if (body != null && generatedOrbitBlocks.TryGetValue(target.Id, out orbitBlock))
+                    {
+                        // (the orbit is generated around the body, not just checked there)
+                        orbitBlock.SetValue("targetBody", "@/" + body);
+                        bodies++;
+                    }
                     if (biome != null) biomes = ReplaceInParameters(param, "biome", "@/" + biome, true);
                     if (body != null && bodies == 0)
                         report.Warn(node, "'" + target.DisplayName + "' has no celestial body that Use Variables could replace.");
                     if (biome != null && biomes == 0)
                         report.Warn(node, "'" + target.DisplayName + "' has no science or situation objective that a biome applies to.");
                 }
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Custom config (Custom Objective, Custom Config): Contract Configurator config exported unchanged
+        // ------------------------------------------------------------------
+
+        private readonly List<CfgNode> customParams = new List<CfgNode>();
+        private readonly List<CfgNode> customData = new List<CfgNode>();
+        private readonly List<KeyValuePair<string, string>> customValues = new List<KeyValuePair<string, string>>();
+
+        /// <summary>The config a Custom Objective / Custom Config module holds, or null (with an error) if there's none.</summary>
+        private CfgNode RawConfig(CfgNode module, MissionNode node, string what)
+        {
+            var cfg = module.GetNode(ContractNodes.RawConfigNode);
+            if (cfg == null)
+            {
+                report.Error(node, module.HasValue(ContractNodes.RawConfigText)
+                    ? what + ": the config's { and } don't match up, so it can't be exported. Check every block opens and closes."
+                    : what + ": type the Contract Configurator config.");
+                return null;
+            }
+            return cfg;
+        }
+
+        /// <summary>A copy of a typed-in PARAMETER with a name that's unique in the contract (its own, if it has one).</summary>
+        private CfgNode CopyCustomParameter(CfgNode source, MissionNode node, string what)
+        {
+            if (string.IsNullOrEmpty(source.GetValue("type")))
+            {
+                report.Error(node, what + ": the PARAMETER needs a type (e.g. type = ReachState).");
+                return null;
+            }
+            string own = (source.GetValue("name") ?? "").Trim();
+            var p = new CfgNode("PARAMETER");
+            string name;
+            if (own.Length > 0 && usedNames.Add(own)) name = own;
+            else
+            {
+                name = UniqueName(node.DisplayName);
+                if (own.Length > 0) report.Note(node, what + ": another objective is already called '" + own + "', so this one is '" + name + "'.");
+            }
+            p.AddValue("name", name);
+            foreach (var kv in source.Values) if (kv.Key != "name") p.AddValue(kv.Key, kv.Value);
+            foreach (var child in source.Nodes) p.AddNode(child.Copy());
+            paramsByName[name] = p;
+            return p;
+        }
+
+        /// <summary>A Custom Objective's PARAMETER: the one PARAMETER block, or the config itself if it's written without one.</summary>
+        private CfgNode CustomParameter(CfgNode t, MissionNode node)
+        {
+            const string what = "Custom Objective";
+            var cfg = RawConfig(t, node, what);
+            if (cfg == null) return null;
+            var blocks = cfg.GetNodes("PARAMETER");
+            CfgNode source;
+            if (blocks.Count == 1 && cfg.Values.Count == 0) source = blocks[0];
+            else if (blocks.Count == 0 && cfg.Values.Count > 0) source = cfg;
+            else
+            {
+                report.Error(node, what + ": write exactly one PARAMETER block (put more objectives in more Custom Objective nodes, " +
+                                   "or nest them inside one, e.g. in a VesselParameterGroup).");
+                return null;
+            }
+            return CopyCustomParameter(source, node, what);
+        }
+
+        /// <summary>Custom Config nodes: their blocks and values go into the contract as they are.</summary>
+        private void ReadCustomConfigs()
+        {
+            foreach (var node in mission.NodeOrder)
+            {
+                foreach (var action in node.Actions)
+                {
+                    if (action.GetValue("name") != ContractNodes.CustomConfig) continue;
+                    const string what = "Custom Config";
+                    var cfg = RawConfig(action, node, what);
+                    if (cfg == null) continue;
+                    foreach (var kv in cfg.Values)
+                    {
+                        if (kv.Key == "name" || kv.Key == "type")
+                        {
+                            report.Error(node, what + ": the contract's " + kv.Key + " can't be changed here.");
+                            continue;
+                        }
+                        customValues.Add(kv);
+                    }
+                    foreach (var block in cfg.Nodes)
+                    {
+                        switch (block.Name)
+                        {
+                            case "PARAMETER":
+                            {
+                                var p = CopyCustomParameter(block, node, what);
+                                if (p != null) customParams.Add(p);
+                                break;
+                            }
+                            case "BEHAVIOUR":
+                            {
+                                behaviours.Add(block.Copy());
+                                // Expressions can use a behaviour's results by its name, e.g. @/SpawnKerbal.Kerbals()
+                                string behaviourName = block.GetValue("name");
+                                if (ContractVariables.IsValidName(behaviourName ?? "")) helperVariables.Add(behaviourName);
+                                break;
+                            }
+                            case "REQUIREMENT":
+                                requirements.Add(block.Copy());
+                                break;
+                            case "DATA":
+                            case "DATA_EXPAND":
+                                customData.Add(block.Copy());
+                                foreach (var kv in block.Values)
+                                    if (kv.Key != "type" && kv.Key != "hidden" && kv.Key != "requiredValue" && kv.Key != "uniquenessCheck" && kv.Key != "title")
+                                        helperVariables.Add(kv.Key);
+                                break;
+                            default:
+                                report.Error(node, what + ": '" + block.Name + "' blocks can't go in a contract; use PARAMETER, BEHAVIOUR, " +
+                                                   "REQUIREMENT, DATA or DATA_EXPAND.");
+                                break;
+                        }
+                    }
+                }
+            }
+            foreach (var kv in customValues)
+            {
+                report.Note(null, "Custom Config sets the contract's " + kv.Key + " (replacing the Contract Builder's own, if any).");
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Repeat for Each (Contract Configurator's ITERATOR)
+        // ------------------------------------------------------------------
+
+        /// <summary>Hidden DATA nodes holding the lists Repeat for Each nodes go through.</summary>
+        private readonly List<CfgNode> repeatData = new List<CfgNode>();
+
+        /// <summary>"With any vessel" groups around a repeated objective, replaced by the objective itself (each copy by any vessel).</summary>
+        private readonly HashSet<CfgNode> unwrapGroups = new HashSet<CfgNode>();
+
+        /// <summary>
+        /// Names a repeat can't use: settings every parameter has, which a copy can't set. (A repeat named after another
+        /// of the parameter's settings, e.g. kerbal, sets that setting for each copy, as Contract Configurator does.)
+        /// </summary>
+        private static readonly HashSet<string> ReservedRepeatNames = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "name", "type", "title", "notes", "define", "optional", "hidden", "completedMessage", "disableOnStateChange",
+            "iteratorCount", "rewardFunds", "rewardScience", "rewardReputation", "failureFunds", "failureReputation",
+            "completeInSequence", "hideChildren",
+        };
+
+        /// <summary>Repeat for Each lists and the Contract Configurator type of their items.</summary>
+        private static readonly Dictionary<string, string> RepeatTypes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "Bodies", "CelestialBody" }, { "Biomes", "Biome" }, { "ScienceSubjects", "ScienceSubject" }, { "Kerbals", "Kerbal" },
+            { "Vessels", "VesselIdentifier" }, { "Numbers", "int" }, { "Situations", "ExperimentSituations" },
+        };
+
+        /// <summary>Custom Objective nodes' own PARAMETER (by node id): a Repeat for Each on one repeats that, as written.</summary>
+        private readonly Dictionary<string, CfgNode> customParameterOf = new Dictionary<string, CfgNode>();
+
+        /// <summary>Repeated parameters and their repeat's name: @name in them (and in the parameters inside) is made relative.</summary>
+        private readonly List<KeyValuePair<CfgNode, string>> repeatHosts = new List<KeyValuePair<CfgNode, string>>();
+
+        /// <summary>Values of a "With any vessel" group that move onto the objective when the group is taken away.</summary>
+        private static readonly HashSet<string> GroupOnlyKeys = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "name", "type", "title", "define", "vessel", "duration", "hideVesselName", "dissassociateVesselsOnContractCompletion",
+        };
+
+        /// <summary>
+        /// Repeat for Each nodes docked onto an objective: the objective's parameter that has the body (or biome) gets
+        /// an ITERATOR over a hidden list, so Contract Configurator makes one copy of it per body or biome.
+        /// </summary>
+        private void ApplyAllRepeats()
+        {
+            var repeated = new HashSet<string>();
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var node in mission.NodeOrder)
+            {
+                foreach (var action in node.Actions)
+                {
+                    if (action.GetValue("name") != ContractNodes.RepeatForEach) continue;
+                    MissionNode target = string.IsNullOrEmpty(node.DockParentId) ? null : mission.Get(node.DockParentId);
+                    bool logic = target != null && IsAnyOrderNode(target);
+                    if (target == null || (!target.HasTests && !logic))
+                    {
+                        report.Error(node, "Repeat for Each must be docked onto the objective (or logic group) it repeats.");
+                        continue;
+                    }
+                    if (!repeated.Add(target.Id))
+                    {
+                        report.Error(node, "'" + target.DisplayName + "' already has a Repeat for Each; an objective can only be repeated over one list.");
+                        continue;
+                    }
+                    string name = (action.GetValue("eachName") ?? "").Trim();
+                    if (!ContractVariables.IsValidName(name))
+                    {
+                        report.Error(node, "Repeat for Each: the name must be letters, digits and _, starting with a letter.");
+                        continue;
+                    }
+                    string over = action.GetValue("over", "Bodies");
+                    string itemType;
+                    if (!RepeatTypes.TryGetValue(over, out itemType))
+                    {
+                        report.Error(node, "Repeat for Each: unknown list '" + over + "'.");
+                        continue;
+                    }
+                    if (ReservedRepeatNames.Contains(name))
+                    {
+                        report.Error(node, "Repeat for Each: '" + name + "' is a setting every objective has; pick another name, e.g. 'moon' or 'site'.");
+                        continue;
+                    }
+                    // Bodies and biomes go through a hidden list (so an empty one stops the contract being offered), named
+                    // after the repeat; repeats with the same name (each item only exists in its own objective) get
+                    // numbered lists: targetBodyList, targetBodyList2...
+                    bool listed = over == "Bodies" || over == "Biomes";
+                    string listName = name + "List";
+                    for (int i = 2; listed && (variables.ContainsKey(listName) || helperVariables.Contains(listName) || names.Contains(listName)); i++)
+                        listName = name + "List" + i.ToString(CultureInfo.InvariantCulture);
+                    if (listed) names.Add(listName);
+
+                    string pname;
+                    CfgNode param;
+                    if (!nodeCompletionParam.TryGetValue(target.Id, out pname) || pname == null ||
+                        !paramsByName.TryGetValue(pname, out param) || !OwnsParameter(target, pname))
+                    {
+                        report.Error(node, "'" + target.DisplayName + "' doesn't become an objective in the contract, so it can't be repeated.");
+                        continue;
+                    }
+
+                    // A body or biome repeat sets the objective's body or biome to @name, unless it's named after that setting
+                    // (it then sets it itself) or the objective already uses @name (e.g. targetBody = @moon.Parent()): then
+                    // it's just the ITERATOR, as for the other lists.
+                    string repeatsKey = over == "Biomes" ? "biome" : "targetBody";
+                    if (logic || !listed || name == repeatsKey || UsesRepeatItem(param, name))
+                    {
+                        ApplyPlainRepeat(action, node, target, param, name, over, itemType, logic, listName);
+                        continue;
+                    }
+
+                    bool biomes = over == "Biomes";
+                    var found = new List<List<CfgNode>>();
+                    FindRepeatTargets(param, new List<CfgNode>(), biomes, found);
+                    if (found.Count == 0)
+                    {
+                        report.Error(node, biomes
+                            ? "'" + target.DisplayName + "' isn't a science or situation objective, so it has no biome to repeat over."
+                            : "'" + target.DisplayName + "' has no celestial body to repeat over (pick one on the objective, e.g. Orbit's Celestial body).");
+                        continue;
+                    }
+                    if (found.Count > 1)
+                    {
+                        report.Error(node, "'" + target.DisplayName + "' has more than one part with a " + (biomes ? "biome" : "celestial body") +
+                                           ", so Repeat for Each can't tell which one to repeat. Split it into separate objectives.");
+                        continue;
+                    }
+                    var path = found[0];
+                    var leaf = path[path.Count - 1];
+                    if (leaf.HasValue(name))
+                    {
+                        report.Error(node, "Repeat for Each: '" + name + "' is one of the objective's own settings; pick another name.");
+                        continue;
+                    }
+
+                    string listBody;
+                    string list = RepeatList(action, node, name, biomes, out listBody);
+                    if (list == null) continue;
+
+                    var data = new CfgNode("DATA");
+                    data.AddValue("type", biomes ? "List<Biome>" : "List<CelestialBody>");
+                    data.AddValue(listName, list);
+                    data.AddValue("requiredValue", "true");
+                    data.AddValue("hidden", "true");
+                    repeatData.Add(data);
+                    helperVariables.Add(listName);
+
+                    var iterator = new CfgNode("ITERATOR");
+                    iterator.AddValue("type", biomes ? "Biome" : "CelestialBody");
+                    iterator.AddValue(name, "@/" + listName);
+                    leaf.AddNode(iterator);
+
+                    if (biomes)
+                    {
+                        leaf.SetValue("biome", "@" + name);
+                        string current = leaf.GetValue("targetBody");
+                        if (listBody != null)
+                        {
+                            if (current == null) leaf.AddValue("targetBody", listBody);
+                            else if (current != listBody && !current.StartsWith("@") && !listBody.StartsWith("@") && !listBody.EndsWith(")"))
+                            {
+                                report.Error(node, "'" + target.DisplayName + "' is on " + current + ", but the biomes are " + listBody + "'s.");
+                                continue;
+                            }
+                        }
+                        else if (current == null)
+                        {
+                            report.Warn(node, "Repeat for Each: set the celestial body on '" + target.DisplayName + "' to the body the biomes are on.");
+                        }
+                    }
+                    else
+                    {
+                        string current = leaf.GetValue("targetBody");
+                        if (current != null && current.StartsWith("@/"))
+                            report.Note(node, "Repeat for Each replaces the body variable '" + current + "' on '" + target.DisplayName + "'.");
+                        leaf.SetValue("targetBody", "@" + name);
+                    }
+
+                    // Each copy stays done once done (as in the Mission Builder), unless Objective Options keeps it updating.
+                    if (leaf.GetValue("disableOnStateChange") != "false") leaf.SetValue("disableOnStateChange", "true");
+
+                    string title = CfgNode.SanitizeText(action.GetValue("eachTitle") ?? "").Trim();
+                    if (title.Length > 0)
+                    {
+                        if (title.IndexOf("@" + name, StringComparison.Ordinal) < 0)
+                            report.Note(node, "'Title for each' doesn't use @" + name + ", so every copy has the same title.");
+                        leaf.SetValue("title", title);
+                    }
+                    else if (leaf.HasValue("title"))
+                    {
+                        report.Note(node, "Every copy of '" + target.DisplayName + "' has the same title; use 'Title for each' (e.g. 'Orbit @" + name +
+                                          "') to name each one.");
+                    }
+
+                    ApplyRepeatVessel(action, node, target, path);
+                    repeatHosts.Add(new KeyValuePair<CfgNode, string>(leaf, name));
+                }
+            }
+        }
+
+        /// <summary>
+        /// A repeat over science subjects, Kerbals, vessels, numbers or situations (or any list, on a logic group): an
+        /// ITERATOR on the objective's own parameter (inside the vessel group around it, if any), or on the logic
+        /// group's. Its settings, and those of the objectives inside, use the item as @name.
+        /// </summary>
+        private void ApplyPlainRepeat(CfgNode action, MissionNode node, MissionNode target, CfgNode param, string name, string over,
+                                      string itemType, bool logic, string listName)
+        {
+            var host = param;
+            var path = new List<CfgNode> { param };
+            CfgNode custom;
+            if (customParameterOf.TryGetValue(target.Id, out custom))
+            {
+                // A Custom Objective's PARAMETER, as written (inside the vessel group the node may add around it)
+                while (host != custom)
+                {
+                    var inside = host.GetNodes("PARAMETER");
+                    if (inside.Count != 1) { host = custom; path = new List<CfgNode> { custom }; break; }
+                    host = inside[0];
+                    path.Add(host);
+                }
+            }
+            else if (!logic)
+            {
+                while (host.GetValue("type") == "VesselParameterGroup")
+                {
+                    var inside = host.GetNodes("PARAMETER");
+                    if (inside.Count != 1) break;
+                    host = inside[0];
+                    path.Add(host);
+                }
+            }
+
+            string list;
+            if (over == "Bodies" || over == "Biomes")
+            {
+                // (a logic group: the bodies or biomes in a hidden list, as for an objective; the objectives use @name)
+                string listBody;
+                list = RepeatList(action, node, name, over == "Biomes", out listBody);
+                if (list == null) return;
+                var data = new CfgNode("DATA");
+                data.AddValue("type", "List<" + itemType + ">");
+                data.AddValue(listName, list);
+                data.AddValue("requiredValue", "true");
+                data.AddValue("hidden", "true");
+                repeatData.Add(data);
+                helperVariables.Add(listName);
+                list = "@/" + listName;
+            }
+            else
+            {
+                list = CfgNode.SanitizeText(action.GetValue("expression") ?? "").Trim();
+                if (list.Length == 0)
+                {
+                    report.Error(node, "Repeat for Each: type the list expression, e.g. " + RepeatExample(over) + ".");
+                    return;
+                }
+            }
+
+            if (host.HasValue(name))
+            {
+                report.Note(node, "Repeat for Each sets '" + name + "' of '" + target.DisplayName + "' to each item in turn.");
+                host.RemoveValue(name);
+            }
+            if (logic && host.GetValue("define") == PlayerVesselName)
+            {
+                // Each copy of a same-vessel group is done by its own vessel, so they can't all name it the player's vessel.
+                // Unless a later objective needs that name, the copies just track their vessels.
+                bool needed = false;
+                foreach (var other in paramsByName.Values)
+                    if (other != host && other.GetValue("vessel") == PlayerVesselName) needed = true;
+                if (!needed) host.RemoveValue("define");
+                else report.Warn(node, "Repeat for Each: '" + target.DisplayName + "' is a same-vessel group that later objectives refer to as your vessel; " +
+                                       "each copy is done by its own vessel, so they all name theirs that. Give the later objectives a Contract Vessel instead.");
+            }
+            var iterator = new CfgNode("ITERATOR");
+            iterator.AddValue("type", itemType);
+            iterator.AddValue(name, list);
+            host.AddNode(iterator);
+
+            string title = CfgNode.SanitizeText(action.GetValue("eachTitle") ?? "").Trim();
+            if (title.Length > 0)
+            {
+                if (title.IndexOf("@" + name, StringComparison.Ordinal) < 0)
+                    report.Note(node, "'Title for each' doesn't use @" + name + ", so every copy has the same title.");
+                host.SetValue("title", title);
+            }
+
+            if (!logic)
+            {
+                // Each copy stays done once done (as in the Mission Builder), unless Objective Options keeps it updating.
+                if (host.GetValue("disableOnStateChange") != "false") host.SetValue("disableOnStateChange", "true");
+                ApplyRepeatVessel(action, node, target, path);
+            }
+            else if (action.GetValue("eachBy", "AnyVessel") != "AnyVessel")
+            {
+                report.Note(node, "Repeat for Each on a logic group: its own 'Same vessel for all' decides who does the copies, not 'Each copy done by'.");
+            }
+            repeatHosts.Add(new KeyValuePair<CfgNode, string>(host, name));
+        }
+
+        /// <summary>Whether a parameter (or one inside it) already uses a repeat's item, @name (with or without ../).</summary>
+        private static bool UsesRepeatItem(CfgNode p, string name)
+        {
+            var reference = new System.Text.RegularExpressions.Regex(
+                @"(?<![\w/@.])@(?:\.\./)*" + System.Text.RegularExpressions.Regex.Escape(name) + @"(?![\w/:])");
+            foreach (var kv in p.Values) if (kv.Value != null && reference.IsMatch(kv.Value)) return true;
+            foreach (var c in p.Nodes) if (UsesRepeatItem(c, name)) return true;
+            return false;
+        }
+
+        private static string RepeatExample(string over)
+        {
+            switch (over)
+            {
+                case "ScienceSubjects": return "@/subjects (a list of science subjects)";
+                case "Kerbals": return "@/tourists";
+                case "Vessels": return "@/satellites";
+                case "Numbers": return "[0, 1, 2]";
+                case "Situations": return "[ SrfLanded, FlyingLow ]";
+                default: return "AllBodies().Where(cb => cb.IsPlanet())";
+            }
+        }
+
+        /// <summary>
+        /// Contract Configurator keeps a repeat's item in the repeated parameter's own data: @name there, @../name in a
+        /// parameter inside it, @../../name one further in... So @name (however many ../ it was written with) in the
+        /// repeated parameter, and everything inside it, is pointed at the right level. Done once the parameters are
+        /// in their final places (after vessel groups were added or taken away for the repeats).
+        /// </summary>
+        private void ResolveRepeatReferences()
+        {
+            foreach (var kv in repeatHosts)
+            {
+                var reference = new System.Text.RegularExpressions.Regex(
+                    @"(?<![\w/@.])@(?:\.\./)*" + System.Text.RegularExpressions.Regex.Escape(kv.Value) + @"(?![\w/:])");
+                RepeatReferencesIn(kv.Key, reference, kv.Value, 0);
+            }
+        }
+
+        private static void RepeatReferencesIn(CfgNode p, System.Text.RegularExpressions.Regex reference, string name, int depth)
+        {
+            var up = new StringBuilder("@");
+            for (int i = 0; i < depth; i++) up.Append("../");
+            string to = up.Append(name).ToString();
+            for (int i = 0; i < p.Values.Count; i++)
+            {
+                var kv = p.Values[i];
+                if (kv.Value == null || kv.Value.IndexOf('@') < 0) continue;
+                string v = reference.Replace(kv.Value, to);
+                if (v != kv.Value) p.Values[i] = new KeyValuePair<string, string>(kv.Key, v);
+            }
+            foreach (var child in p.Nodes)
+            {
+                // A parameter inside is a level further down; so is an ITERATOR's or a requirement's own data
+                if (child.Name == "PARAMETER") RepeatReferencesIn(child, reference, name, depth + 1);
+                else RepeatReferencesInValues(child, reference, name, depth + 1);
+            }
+        }
+
+        private static void RepeatReferencesInValues(CfgNode n, System.Text.RegularExpressions.Regex reference, string name, int depth)
+        {
+            var up = new StringBuilder("@");
+            for (int i = 0; i < depth; i++) up.Append("../");
+            string to = up.Append(name).ToString();
+            for (int i = 0; i < n.Values.Count; i++)
+            {
+                var kv = n.Values[i];
+                if (kv.Value == null || kv.Value.IndexOf('@') < 0) continue;
+                string v = reference.Replace(kv.Value, to);
+                if (v != kv.Value) n.Values[i] = new KeyValuePair<string, string>(kv.Key, v);
+            }
+        }
+
+        /// <summary>Paths (from the objective's parameter down) to the parameters that have the body or biome to repeat.</summary>
+        private static void FindRepeatTargets(CfgNode param, List<CfgNode> path, bool biomes, List<List<CfgNode>> found)
+        {
+            if (param.Name != "PARAMETER") return;
+            var here = new List<CfgNode>(path) { param };
+            string type = param.GetValue("type");
+            bool container = type == "VesselParameterGroup" || type == "All" || type == "Any" || type == "Sequence" ||
+                             type == "AtLeast" || type == "AtMost" || type == "Not";
+            if (!container)
+            {
+                bool match = biomes ? (param.HasValue("biome") || type == "CollectScience" || type == "ReachState") : param.HasValue("targetBody");
+                if (match) { found.Add(here); return; }
+            }
+            foreach (var child in param.Nodes) FindRepeatTargets(child, here, biomes, found);
+        }
+
+        /// <summary>The list expression a Repeat for Each goes through; listBody is the biomes' body (for the objective's targetBody).</summary>
+        private string RepeatList(CfgNode a, MissionNode node, string name, bool biomes, out string listBody)
+        {
+            listBody = null;
+            string mode = biomes ? a.GetValue("biomes", "AllOf") : a.GetValue("bodies", "List");
+            if (mode == "Expression")
+            {
+                string expr = (a.GetValue("expression") ?? "").Trim();
+                if (expr.Length == 0) { report.Error(node, "Repeat for Each: type the list expression."); return null; }
+                if (biomes) report.Note(node, "Repeat for Each: make sure the objective's celestial body is the body of the biomes in your expression.");
+                return expr;
+            }
+            if (!biomes)
+            {
+                switch (mode)
+                {
+                    case "List":
+                    {
+                        var items = SplitList(a.GetValue("values"));
+                        if (items.Count == 0) { report.Error(node, "Repeat for Each: type the bodies, separated by commas (e.g. 'Mun, Minmus')."); return null; }
+                        foreach (var b in items) if (!CheckBody(b, node)) return null;
+                        return "[ " + string.Join(", ", items.ToArray()) + " ]";
+                    }
+                    case "Planets": return "AllBodies().Where(cb => cb.IsPlanet())";
+                    case "WithSurface": return "AllBodies().Where(cb => cb.HasSurface())";
+                    case "WithAtmosphere": return "AllBodies().Where(cb => cb.HasAtmosphere() && !cb.IsSun())";
+                    case "Orbited": return "OrbitedBodies().Where(cb => !cb.IsSun())";
+                    case "LandedOn": return "LandedBodies()";
+                    case "OrbitedNotLanded": return "OrbitedBodies().Where(cb => cb.HasSurface() && !cb.HaveLandedOn())";
+                    case "ReachedNotOrbited": return "ReachedBodies().Where(cb => !cb.IsSun() && !cb.HaveOrbited())";
+                    case "MoonsOf": break;
+                    default: report.Error(node, "Repeat for Each: unknown list '" + mode + "'."); return null;
+                }
+            }
+            else if (mode == "KscBiomes")
+            {
+                listBody = "HomeWorld()";
+                return "MainKSCBiomes()";
+            }
+            else if (mode != "AllOf" && mode != "WithScienceLeft")
+            {
+                report.Error(node, "Repeat for Each: unknown list '" + mode + "'.");
+                return null;
+            }
+
+            // Lists worked out from a body: methods can't be called on a bare body name, so a fixed body goes in a helper.
+            // Biome lists depend on the game (science left), but Contract Configurator works out a value that only
+            // uses fixed things once, when KSP loads, before any game is loaded (an empty list, so the contract is
+            // never offered). A helper picked with Random() from a one-body list is the same body but isn't fixed, so
+            // the list is worked out again each time the contract is offered.
+            string body = (a.GetValue("body") ?? "").Trim();
+            if (!CheckBody(body, node)) return null;
+            string bodyRef;
+            if (body.StartsWith("@/") && !biomes) bodyRef = body;
+            else
+            {
+                string helper = name + "Body";
+                for (int i = 2; variables.ContainsKey(helper) || helperVariables.Contains(helper); i++)
+                    helper = name + "Body" + i.ToString(CultureInfo.InvariantCulture);
+                var h = new CfgNode("DATA");
+                h.AddValue("type", "CelestialBody");
+                h.AddValue("hidden", "true");
+                h.AddValue(helper, biomes ? "[ " + body + " ].Random()" : body);
+                repeatData.Add(h);
+                helperVariables.Add(helper);
+                bodyRef = "@/" + helper;
+            }
+            listBody = body;
+            if (!biomes) return bodyRef + ".Children()";
+            return mode == "WithScienceLeft" ? bodyRef + ".Biomes().Where(bi => bi.RemainingScience() > 0)" : bodyRef + ".Biomes()";
+        }
+
+        /// <summary>
+        /// Each copy by any vessel: a plain "With any vessel" group around the repeated objective is taken away, so each
+        /// copy is its own objective. Otherwise one vessel does every copy.
+        /// </summary>
+        private void ApplyRepeatVessel(CfgNode action, MissionNode node, MissionNode target, List<CfgNode> path)
+        {
+            var leaf = path[path.Count - 1];
+            CfgNode group = null;
+            for (int i = path.Count - 2; i >= 0; i--)
+            {
+                if (path[i].GetValue("type") == "VesselParameterGroup") { group = path[i]; break; }
+            }
+            bool anyVessel = action.GetValue("eachBy", "AnyVessel") == "AnyVessel";
+            if (group == null)
+            {
+                // No vessel group (Vessel: Any): each copy is already done by any vessel. For one vessel doing them
+                // all, the copies go in a vessel group (unless a same-vessel logic group already is one).
+                if (!anyVessel) wrapLeaves[leaf] = target.DisplayName;
+                return;
+            }
+            if (!anyVessel) return;
+
+            int children = 0;
+            foreach (var c in group.Nodes) if (c.Name == "PARAMETER") children++;
+            // "Your vessel" from an earlier step (Vessel: Any in a chain) can be let go; a particular vessel can't.
+            string vessel = group.GetValue("vessel");
+            bool particular = vessel != null && vessel != PlayerVesselName;
+            string reason = null;
+            if (group.HasValue("define"))
+                reason = group.GetValue("define") == PlayerVesselName
+                    ? "it's the first objective about your vessel, and later objectives refer to that vessel (put another objective about your vessel before it, or make it unconnected)."
+                    : "it names the vessel for later objectives.";
+            else if (particular) reason = "the objective is for a particular vessel.";
+            else if (group.HasValue("duration")) reason = "it must hold for a time.";
+            else if (children != 1 || path.IndexOf(group) != path.Count - 2) reason = "it's part of a group that one vessel does.";
+            if (reason != null)
+            {
+                report.Note(node, "Every copy of '" + target.DisplayName + "' is done by the same vessel, because " + reason);
+                return;
+            }
+
+            // The objective takes the group's place (and name, so anything that refers to it still does).
+            string groupName = group.GetValue("name");
+            string leafName = leaf.GetValue("name");
+            foreach (var kv in group.Values)
+            {
+                if (GroupOnlyKeys.Contains(kv.Key) || leaf.HasValue(kv.Key)) continue;
+                leaf.AddValue(kv.Key, kv.Value);
+            }
+            if (leafName != null) paramsByName.Remove(leafName);
+            leaf.SetValue("name", groupName);
+            paramsByName[groupName] = leaf;
+            unwrapGroups.Add(group);
+        }
+
+        /// <summary>Repeated objectives (SameVessel, no vessel group) to put in a vessel group, with its title.</summary>
+        private readonly Dictionary<CfgNode, string> wrapLeaves = new Dictionary<CfgNode, string>();
+
+        /// <summary>Values that belong to the whole set of copies, so they move onto the vessel group around them.</summary>
+        private static readonly string[] SetKeys =
+        {
+            "rewardFunds", "rewardScience", "rewardReputation", "failureFunds", "failureReputation", "optional",
+            "completeInSequence", "hidden", "notes", "completedMessage",
+        };
+
+        /// <summary>
+        /// Puts each objective in wrapLeaves in a vessel group, so one vessel must do every copy. The group takes the
+        /// objective's name (anything that refers to the objective now refers to the whole set). Inside a vessel group
+        /// already (a same-vessel logic group), nothing changes.
+        /// </summary>
+        private void WrapRepeatLeaves(CfgNode node, bool insideGroup)
+        {
+            for (int i = 0; i < node.Nodes.Count; i++)
+            {
+                var child = node.Nodes[i];
+                if (child.Name != "PARAMETER") continue;
+                string title;
+                if (!insideGroup && wrapLeaves.TryGetValue(child, out title))
+                {
+                    var group = new CfgNode("PARAMETER");
+                    string name = child.GetValue("name");
+                    group.AddValue("name", name);
+                    group.AddValue("type", "VesselParameterGroup");
+                    group.AddValue("title", string.IsNullOrEmpty(title) ? "With one vessel" : title);
+                    foreach (var key in SetKeys)
+                    {
+                        string v = child.GetValue(key);
+                        if (v == null) continue;
+                        group.AddValue(key, v);
+                        child.RemoveValue(key);
+                    }
+                    string inner = name + "_each";
+                    while (!usedNames.Add(inner)) inner += "_";
+                    child.SetValue("name", inner);
+                    group.AddNode(child);
+                    node.Nodes[i] = group;
+                    continue;   // the objective inside is done
+                }
+                WrapRepeatLeaves(child, insideGroup || child.GetValue("type") == "VesselParameterGroup");
+            }
+        }
+
+        /// <summary>Replaces each group in unwrapGroups by the one objective inside it.</summary>
+        private void UnwrapRepeatGroups(CfgNode node)
+        {
+            for (int i = 0; i < node.Nodes.Count; i++)
+            {
+                var child = node.Nodes[i];
+                if (unwrapGroups.Contains(child))
+                {
+                    foreach (var inner in child.Nodes)
+                    {
+                        if (inner.Name == "PARAMETER") { node.Nodes[i] = inner; child = inner; break; }
+                    }
+                }
+                UnwrapRepeatGroups(child);
             }
         }
 
@@ -794,14 +2106,117 @@ namespace ContractBuilder.Core
             return ordered;
         }
 
+        private static readonly System.Text.RegularExpressions.Regex WholeVariableRef =
+            new System.Text.RegularExpressions.Regex(@"@/([A-Za-z][A-Za-z0-9_]*)(?![\w.(])");
+
+        private static readonly System.Text.RegularExpressions.Regex BareWord =
+            new System.Text.RegularExpressions.Regex(@"^[A-Za-z_][A-Za-z0-9_]*$");
+
+        private static readonly System.Text.RegularExpressions.Regex BareName =
+            new System.Text.RegularExpressions.Regex(@"(?<![@/\w.])([A-Za-z][A-Za-z0-9_]*)(?![\w(])");
+
+        /// <summary>
+        /// A contract-level reward: the Contract Settings number, or its variable / expression, plus any funds
+        /// from Change Funds actions.
+        /// </summary>
+        private void AddReward(CfgNode ct, string key, double number, double extra)
+        {
+            string expression;
+            if (options.RewardExpressions == null || !options.RewardExpressions.TryGetValue(key, out expression))
+            {
+                if (number + extra != 0) ct.AddValue(key, number + extra);
+                return;
+            }
+            // Bare variable names become @/name, so "payment * 2" works as well as "@/payment * 2"
+            expression = BareName.Replace(expression, m => variables.ContainsKey(m.Groups[1].Value) ? "@/" + m.Groups[1].Value : m.Value);
+            // A variable used as the amount itself must be a number (a vessel's CrewCount() or a body's Radius() is fine)
+            foreach (System.Text.RegularExpressions.Match used in WholeVariableRef.Matches(expression))
+            {
+                ContractVariables.Variable v;
+                if (variables.TryGetValue(used.Groups[1].Value, out v) && v.Kind != "Number" && v.Kind != "WholeNumber")
+                {
+                    report.Error(contractSettingsNode, "Contract Settings: " + key + " uses '" + used.Groups[1].Value + "', which isn't a Number or WholeNumber variable.");
+                    return;
+                }
+            }
+            // A lone word that isn't a variable is most likely a misspelt variable name; anything else
+            // (Random(1, 5), 2 * 3...) is left for Contract Configurator to work out.
+            if (BareWord.IsMatch(expression))
+            {
+                report.Error(contractSettingsNode, "Contract Settings: " + key + " is '" + expression + "', which isn't a number or a variable of this contract. " +
+                                           "Enter a number, a Number variable's name, or an expression like payment * 2.");
+                return;
+            }
+            ct.AddValue(key, extra != 0 ? "(" + expression + ") + " + CfgNode.FormatNumber(extra) : expression);
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex VariableRef =
+            new System.Text.RegularExpressions.Regex("@/([A-Za-z][A-Za-z0-9_]*)");
+
+        /// <summary>
+        /// Group variables go into the CONTRACT_GROUP (result.GroupData) instead of the contract. The contract refers
+        /// to them as @Group:name; inside the group's own DATA they're plain @name.
+        /// </summary>
+        private void MoveGroupVariables()
+        {
+            var shared = new HashSet<string>();
+            foreach (var v in variables.Values) if (v.Group) shared.Add(v.Name);
+            if (shared.Count == 0) return;
+            string group = result.GroupName;
+            if (group == null) return;
+
+            foreach (var v in variables.Values)
+            {
+                if (!v.Group) continue;
+                result.ContractType.Nodes.Remove(v.Data);
+                var data = v.Data;
+                for (int i = 0; i < data.Values.Count; i++)
+                {
+                    var kv = data.Values[i];
+                    string text = VariableRef.Replace(kv.Value, match =>
+                    {
+                        string used = match.Groups[1].Value;
+                        if (shared.Contains(used)) return "@" + used;
+                        report.Error(null, "Group variable '" + v.Name + "' uses '" + used + "', which belongs to this contract only. " +
+                                           "A group variable can only use other group variables.");
+                        return match.Value;
+                    });
+                    data.Values[i] = new KeyValuePair<string, string>(kv.Key, text);
+                }
+                result.GroupData.Add(data);
+            }
+            RewriteGroupReferences(result.ContractType, shared, group);
+            report.Note(null, "Group variable(s) " + string.Join(", ", new List<string>(shared).ToArray()) + " are written to the group '" +
+                              group + "' and used by this contract as @" + group + ":name.");
+        }
+
+        private static void RewriteGroupReferences(CfgNode node, HashSet<string> shared, string group)
+        {
+            for (int i = 0; i < node.Values.Count; i++)
+            {
+                var kv = node.Values[i];
+                if (kv.Value == null || kv.Value.IndexOf("@/", StringComparison.Ordinal) < 0) continue;
+                string text = VariableRef.Replace(kv.Value, m => shared.Contains(m.Groups[1].Value) ? "@" + group + ":" + m.Groups[1].Value : m.Value);
+                node.Values[i] = new KeyValuePair<string, string>(kv.Key, text);
+            }
+            foreach (var child in node.Nodes) RewriteGroupReferences(child, shared, group);
+        }
+
         /// <summary>Warns about "@/name" in the contract that doesn't name a variable (Contract Configurator would refuse the contract).</summary>
+        /// <summary>The first setting that uses @/targetBody (null if none).</summary>
+        private string targetBodyUse;
+
         private void CheckVariableReferences(CfgNode node)
         {
             foreach (var kv in node.Values)
             {
                 foreach (var name in ContractVariables.ReferencedNames(kv.Value))
                 {
-                    if (!variables.ContainsKey(name) && !helperVariables.Contains(name))
+                    // @/targetBody is Contract Configurator's own: the contract's target body
+                    if (name == "targetBody" && targetBodyUse == null) targetBodyUse = kv.Key;
+                    // (so is every value set on the contract itself, e.g. @/advanceFunds in an objective's reward)
+                    if (!variables.ContainsKey(name) && !helperVariables.Contains(name) && name != "targetBody" &&
+                        !result.ContractType.HasValue(name))
                     {
                         report.Error(null, "'@/" + name + "' is used (in " + kv.Key + ") but there's no Contract Variable called '" + name + "'.");
                     }
@@ -819,9 +2234,9 @@ namespace ContractBuilder.Core
                 {
                     if (action.GetValue("name") != ContractNodes.ObjectiveOptions) continue;
                     MissionNode target = string.IsNullOrEmpty(node.DockParentId) ? null : mission.Get(node.DockParentId);
-                    if (target == null || !target.HasTests)
+                    if (target == null || (!target.HasTests && !IsAnyOrderNode(target)))
                     {
-                        report.Error(node, "Objective Options must be docked onto an objective node.");
+                        report.Error(node, "Objective Options must be docked onto an objective node or a logic group (All Of, Any Of...).");
                         continue;
                     }
                     string pname;
@@ -834,6 +2249,8 @@ namespace ContractBuilder.Core
                     }
                     double funds;
                     ContractNodes.ApplyObjectiveOptions(action, param, out funds);
+                    ApplyTypedObjectiveOptions(action, param, node, target);
+                    ReadCcValues(action, param, node);
                     if (funds > 0)
                     {
                         double current;
@@ -842,6 +2259,338 @@ namespace ContractBuilder.Core
                     }
                 }
             }
+        }
+
+        private static readonly string[] OrbitLimitKeys =
+        {
+            "ApA", "PeA", "Altitude", "Inclination", "Eccentricity", "ArgumentOfPeriapsis", "Period",
+        };
+
+        /// <summary>Whether Objective Options docked onto a node set one of Orbit's limits in its Contract Configurator values.</summary>
+        private bool CcValuesSetOrbitLimit(MissionNode node)
+        {
+            foreach (var id in node.DockedIds)
+            {
+                var docked = mission.Get(id);
+                if (docked == null) continue;
+                foreach (var action in docked.Actions)
+                {
+                    if (action.GetValue("name") != ContractNodes.ObjectiveOptions) continue;
+                    var cfg = action.GetNode(ContractNodes.CcValuesNode);
+                    if (cfg == null) continue;
+                    foreach (var kv in cfg.Values)
+                    {
+                        string key = kv.Key.Trim();
+                        if (key.StartsWith("Orbit.", StringComparison.Ordinal)) key = key.Substring(6);
+                        if (key.IndexOf('.') >= 0 || string.IsNullOrEmpty((kv.Value ?? "").Trim())) continue;
+                        foreach (var limit in OrbitLimitKeys)
+                            if (key == "min" + limit || key == "max" + limit) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        /// <summary>Objective Options' Contract Configurator values: set on their parameters at the end of the export.</summary>
+        private sealed class CcValue
+        {
+            public CfgNode Param;
+            public string Key, Value;
+        }
+
+        private readonly List<CcValue> ccValues = new List<CcValue>();
+
+        private static readonly System.Text.RegularExpressions.Regex CcValueKey =
+            new System.Text.RegularExpressions.Regex(@"^(?:([A-Za-z][A-Za-z0-9_]*)\.)?([A-Za-z][A-Za-z0-9_]*)$");
+
+        /// <summary>Parameter types that only hold other parameters (their objective's own settings are inside).</summary>
+        private static readonly HashSet<string> ContainerParameterTypes = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "VesselParameterGroup", "All", "Any", "Sequence", "Not", "None", "AtLeast", "AtMost",
+        };
+
+        /// <summary>The first parameter, depth first, that isn't only a container (or null).</summary>
+        private static CfgNode MainParameter(CfgNode param)
+        {
+            if (!ContainerParameterTypes.Contains(param.GetValue("type") ?? "")) return param;
+            foreach (var child in param.GetNodes("PARAMETER"))
+            {
+                var found = MainParameter(child);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Reads the "key = value" lines of Objective Options' Contract Configurator values. A key names the
+        /// objective's own setting (on its main parameter, e.g. ReachState's minAltitude) or one of the shared
+        /// settings (rewards, notes, optional... on the objective's outer parameter, where the other options go);
+        /// "Type.key" picks the first parameter of that type inside the objective.
+        /// </summary>
+        private void ReadCcValues(CfgNode action, CfgNode param, MissionNode optionsNode)
+        {
+            var cfg = action.GetNode(ContractNodes.CcValuesNode);
+            if (cfg == null)
+            {
+                if (action.HasValue(ContractNodes.CcValuesText))
+                    report.Error(optionsNode, "Objective Options: the Contract Configurator values have a { or } without its partner; " +
+                                              "write one key = value per line.");
+                return;
+            }
+            if (cfg.Nodes.Count > 0)
+            {
+                report.Error(optionsNode, "Objective Options: the Contract Configurator values can only be key = value lines, not blocks " +
+                                          "(use a Custom Objective for whole parameters).");
+            }
+            foreach (var kv in cfg.Values)
+            {
+                var m = CcValueKey.Match(kv.Key.Trim());
+                if (!m.Success)
+                {
+                    report.Error(optionsNode, "Objective Options: '" + kv.Key + "' isn't a valid key for the Contract Configurator values " +
+                                              "(letters, digits and _, optionally after a parameter type and a dot).");
+                    continue;
+                }
+                string type = m.Groups[1].Success ? m.Groups[1].Value : null;
+                string key = m.Groups[2].Value;
+                if (key == "name" || key == "type")
+                {
+                    report.Error(optionsNode, "Objective Options: a parameter's " + key + " can't be changed in the Contract Configurator values.");
+                    continue;
+                }
+                CfgNode target;
+                if (type != null)
+                {
+                    target = FindParameter(param, type);
+                    if (target == null)
+                    {
+                        report.Warn(optionsNode, "Objective Options: the objective has no " + type + " parameter, so '" + kv.Key + "' was left out.");
+                        continue;
+                    }
+                }
+                else
+                {
+                    target = OuterParameterKeys.Contains(key) ? param : (MainParameter(param) ?? param);
+                }
+                ccValues.Add(new CcValue { Param = target, Key = key, Value = CfgNode.SanitizeText(kv.Value ?? "").Trim() });
+            }
+        }
+
+        /// <summary>A Mission Clock that starts or stops when a chosen objective is completed.</summary>
+        private sealed class ClockLink
+        {
+            public CfgNode Param;
+            public string NodeId, Key, What;
+            public MissionNode Owner;
+            /// <summary>A Visit Location waypoint shown after an objective, rather than a Mission Clock.</summary>
+            public bool Waypoint;
+            /// <summary>The node type, for the messages (Visit Location, Waypoint).</summary>
+            public string NodeName;
+        }
+
+        private readonly List<ClockLink> clockLinks = new List<ClockLink>();
+
+        /// <summary>Points each Mission Clock link at the chosen objective's parameter, once every objective is built.</summary>
+        private void ResolveClockLinks()
+        {
+            var reported = new HashSet<string>();
+            foreach (var link in clockLinks)
+            {
+                string kind = link.Waypoint ? (link.NodeName ?? "Visit Location") : "Mission Clock";
+                string who = kind + (link.Waypoint ? ": the waypoint" : ": the clock");
+                var target = string.IsNullOrEmpty(link.NodeId) || link.NodeId == Guid.Empty.ToString() ? null : mission.Get(link.NodeId);
+                // A Visit Location with two waypoint nodes has two links: report its problems once.
+                string key = link.Owner.Id + "|" + link.Key + "|" + link.What;
+                if (target == null)
+                {
+                    if (reported.Add(key))
+                    {
+                        report.Error(link.Owner, link.Waypoint ? kind + ": pick the objective after which the waypoint is shown."
+                                                               : "Mission Clock: pick the objective that makes the clock " + link.What + ".");
+                    }
+                    continue;
+                }
+                if (target.Id == link.Owner.Id)
+                {
+                    if (reported.Add(key)) report.Error(link.Owner, who + " can't " + link.What + " on itself; pick another objective.");
+                    continue;
+                }
+                string pname;
+                if (!target.HasTests || !nodeCompletionParam.TryGetValue(target.Id, out pname) || pname == null || !OwnsParameter(target, pname))
+                {
+                    if (reported.Add(key))
+                    {
+                        report.Error(link.Owner, kind + ": '" + target.DisplayName +
+                                                 "' doesn't become an objective in the contract, so " + (link.Waypoint ? "the waypoint" : "the clock") +
+                                                 " can't " + link.What + " when it's completed.");
+                    }
+                    continue;
+                }
+                link.Param.AddValue(link.Key, pname);
+            }
+        }
+
+        /// <summary>
+        /// The Objective Options that only apply to some kinds of objective: timers (Duration) and specific vessels
+        /// (VesselParameterGroup). Each is applied to the first parameter of that type in the
+        /// objective, with a warning when the objective has none.
+        /// </summary>
+        private void ApplyTypedObjectiveOptions(CfgNode action, CfgNode param, MissionNode optionsNode, MissionNode target)
+        {
+            var texts = new[]
+            {
+                new[] { "timerWaitText", "preWaitText" }, new[] { "timerCountingText", "waitingText" }, new[] { "timerDoneText", "completionText" },
+            };
+            CfgNode duration = null;
+            bool warned = false;
+            foreach (var pair in texts)
+            {
+                string text = CfgNode.SanitizeText(action.GetValue(pair[0], ""));
+                text = text == null ? "" : text.Trim();
+                if (text.Length == 0) continue;
+                if (duration == null) duration = FindParameter(param, "Duration");
+                if (duration == null)
+                {
+                    if (!warned) report.Warn(optionsNode, "The timer texts only apply to Time Since Node and Time Since Accepted objectives, " +
+                                                          "so they were left out for '" + target.DisplayName + "'.");
+                    warned = true;
+                    continue;
+                }
+                duration.SetValue(pair[1], text);
+            }
+
+            // The timer's duration as typed (e.g. 10d): days and years then follow the game's calendar
+            string typed = (action.GetValue("timerDuration", "") ?? "").Trim();
+            if (typed.Length > 0)
+            {
+                var timer = FindParameter(param, "Duration") ?? FindParameter(param, "Timer");
+                if (timer == null)
+                {
+                    report.Warn(optionsNode, "'Timer: duration' only applies to Time Since Node and Time Since Accepted objectives, " +
+                                             "so it was left out for '" + target.DisplayName + "'.");
+                }
+                else
+                {
+                    string error;
+                    string cc = ContractNodes.CcDuration(typed, out error);
+                    if (cc == null) report.Error(optionsNode, "Objective Options: the timer duration '" + typed + "' can't be used: " + error + ".");
+                    else timer.SetValue("duration", cc);
+                }
+            }
+
+            if (action.GetBool("hiddenUntilNext", false)) hiddenUntilNext[param.GetValue("name")] = optionsNode;
+
+            if (action.GetBool("invert", false)) InvertObjective(param, action, optionsNode, target);
+
+            if (action.GetBool("hideVesselName", false))
+            {
+                var group = FindParameter(param, "VesselParameterGroup");
+                if (group == null)
+                {
+                    report.Warn(optionsNode, "'Hide the vessel line' only applies to objectives about a specific vessel, so it was left out for '" +
+                                             target.DisplayName + "'.");
+                }
+                else
+                {
+                    group.SetValue("hideVesselName", "true");
+                }
+            }
+        }
+
+        /// <summary>Steps marked "Hidden until it's the next step" (parameter name -> the Objective Options node).</summary>
+        private readonly Dictionary<string, MissionNode> hiddenUntilNext = new Dictionary<string, MissionNode>();
+
+        /// <summary>Values that stay on the outer parameter when an objective is wrapped in Not.</summary>
+        private static readonly HashSet<string> OuterParameterKeys = new HashSet<string>
+        {
+            "name", "type", "title", "notes", "completedMessage", "rewardFunds", "rewardScience", "rewardReputation",
+            "failureFunds", "failureReputation", "optional", "hidden", "hideChildren", "disableOnStateChange", "completeInSequence",
+        };
+
+        /// <summary>
+        /// "Must NOT be true": wraps the objective's conditions in Contract Configurator's Not (met while its child
+        /// isn't). The outer parameter keeps its name, so arrows, actions and rewards still refer to it. For a vessel
+        /// objective the conditions inside the vessel group are wrapped, so it reads "this vessel is not ...".
+        /// </summary>
+        private void InvertObjective(CfgNode param, CfgNode action, MissionNode optionsNode, MissionNode target)
+        {
+            string type = param.GetValue("type");
+            if (type == "Duration" || type == "Timer" || type == "MissionTimer" || type == "None" || type == "AtMost" || type == "Not")
+            {
+                report.Warn(optionsNode, "'Must NOT be true' doesn't apply to '" + target.DisplayName + "' (a timer or a limit), so it was left out.");
+                return;
+            }
+            bool customTitle = !string.IsNullOrEmpty(CfgNode.SanitizeText(action.GetValue("objectiveTitle", "")));
+            string shown = "Not: " + target.DisplayName;
+
+            if (type == "VesselParameterGroup")
+            {
+                var children = param.Nodes.FindAll(n => n.Name == "PARAMETER");
+                if (children.Count == 0)
+                {
+                    report.Warn(optionsNode, "'" + target.DisplayName + "' has no conditions to turn around, so 'Must NOT be true' was left out.");
+                    return;
+                }
+                foreach (var child in children) param.Nodes.Remove(child);
+                CfgNode inner = children[0];
+                if (children.Count > 1)
+                {
+                    inner = NewParameter("All", target.DisplayName);
+                    inner.AddValue("title", target.DisplayName);
+                    foreach (var child in children) inner.AddNode(child);
+                }
+                var not = NewParameter("Not", target.DisplayName);
+                not.AddValue("title", shown);
+                not.AddNode(inner);
+                param.AddNode(not);
+                return;
+            }
+
+            // Move the objective's own values and children into a new inner parameter; the outer one becomes the Not.
+            var moved = NewParameter(type, target.DisplayName);
+            foreach (var kv in param.Values)
+            {
+                if (!OuterParameterKeys.Contains(kv.Key)) moved.Values.Add(kv);
+            }
+            moved.Nodes.AddRange(param.Nodes);
+            param.Values.RemoveAll(kv => !OuterParameterKeys.Contains(kv.Key));
+            param.Nodes.Clear();
+            param.SetValue("type", "Not");
+            param.AddNode(moved);
+            if (!customTitle) param.SetValue("title", shown);
+        }
+
+        /// <summary>
+        /// Hides chain steps until they're next (Sequence hiddenParameter): every step after the first with "Show steps
+        /// one at a time", or the steps marked "Hidden until it's the next step".
+        /// </summary>
+        private void HideStepsUntilNext(CfgNode node, HashSet<string> found)
+        {
+            if (node.Name == "PARAMETER" && node.GetValue("type") == "Sequence")
+            {
+                var steps = node.Nodes.FindAll(n => n.Name == "PARAMETER");
+                for (int i = 0; i < steps.Count; i++)
+                {
+                    string name = steps[i].GetValue("name");
+                    bool marked = name != null && hiddenUntilNext.ContainsKey(name);
+                    if (marked) found.Add(name);
+                    if (i > 0 && (options.OneStepAtATime || marked) && !node.GetValues("hiddenParameter").Contains(name))
+                        node.AddValue("hiddenParameter", name);
+                }
+            }
+            foreach (var child in node.Nodes) HideStepsUntilNext(child, found);
+        }
+
+        /// <summary>The parameter itself if it's of the given type, otherwise the first one of that type inside it.</summary>
+        private static CfgNode FindParameter(CfgNode param, string type)
+        {
+            if (param.GetValue("type") == type) return param;
+            foreach (var child in param.GetNodes("PARAMETER"))
+            {
+                var found = FindParameter(child, type);
+                if (found != null) return found;
+            }
+            return null;
         }
 
         /// <summary>True if the parameter was built for this node (not inherited from the objective before it).</summary>
@@ -863,7 +2612,7 @@ namespace ContractBuilder.Core
         private static bool IsLogicModule(string module)
         {
             return module == ContractNodes.AnyOrder || module == ContractNodes.AnyOf ||
-                   module == ContractNodes.AtLeast || module == ContractNodes.AtMost;
+                   module == ContractNodes.AtLeast || module == ContractNodes.AtMost || module == ContractNodes.NoneOf;
         }
 
         private static bool IsAnyOrderNode(MissionNode n)
@@ -968,7 +2717,7 @@ namespace ContractBuilder.Core
         }
 
         /// <summary>
-        /// Compiles a logic-group node (All Of, Any Of, At Least N, At Most N). Returns the group's parameter
+        /// Compiles a logic-group node (All Of, Any Of, At Least N, At Most N, None Of). Returns the group's parameter
         /// (as a one-item list) and the node the branches rejoin at.
         /// </summary>
         private List<CfgNode> CompileAnyOrderBlock(MissionNode anyNode, Trigger trigger, out MissionNode join)
@@ -991,14 +2740,35 @@ namespace ContractBuilder.Core
                 return result;
             }
 
-            // At Most is a limit on any vessel; the others can require one vessel throughout.
-            bool sameVessel = kind != ContractNodes.AtMost && (module == null || module.GetBool("sameVessel", true));
+            // At Most and None Of are limits on any vessel; the others can require one vessel throughout.
+            bool sameVessel = kind != ContractNodes.AtMost && kind != ContractNodes.NoneOf && (module == null || module.GetBool("sameVessel", true));
             var saved = playerGroupMode;
             var savedFlatten = flattenVessel;
             playerGroupMode = sameVessel ? PlayerGroupMode.Flatten : PlayerGroupMode.Independent;
             // The vessel a same-vessel group tracks: a contract vessel if that's the only vessel its objectives
             // name (e.g. one satellite of a network), otherwise the player's vessel.
             VesselRef blockVessel = sameVessel ? GroupVessel(branches, join) : null;
+            // Inside a same-vessel group for the same vessel, this group needs no vessel group of its own
+            bool nestedSameVessel = sameVessel && saved == PlayerGroupMode.Flatten && savedFlatten != null && blockVessel.Key == savedFlatten.Key;
+            // The vessel group identifies (defines) its vessel before any group inside it can
+            CfgNode vesselClaim = null;
+            if (sameVessel && !nestedSameVessel)
+            {
+                vesselClaim = new CfgNode("V");
+                if (blockVessel.Kind == VesselKind.Contract)
+                {
+                    SetContractVesselGroup(vesselClaim, blockVessel.Name, anyNode, false);
+                }
+                else if (!playerVesselDefined)
+                {
+                    vesselClaim.AddValue("define", PlayerVesselName);
+                    playerVesselDefined = true;
+                }
+                else
+                {
+                    vesselClaim.AddValue("vessel", PlayerVesselName);
+                }
+            }
             flattenVessel = blockVessel;
 
             var branchParams = new List<CfgNode>();
@@ -1029,6 +2799,12 @@ namespace ContractBuilder.Core
             if (branchParams.Count == 0)
             {
                 report.Warn(anyNode, label + " has no objectives in its branches.");
+                // Nothing is exported, so the vessel it was going to identify isn't identified here after all
+                if (vesselClaim != null && vesselClaim.GetValue("define") != null)
+                {
+                    if (vesselClaim.GetValue("define") == PlayerVesselName) playerVesselDefined = false;
+                    else definedContractVessels.Remove(vesselClaim.GetValue("define"));
+                }
                 return result;
             }
 
@@ -1065,6 +2841,15 @@ namespace ContractBuilder.Core
                 defaultTitle = "Complete at least " + count + " of these";
                 summary = "at least " + count + " of " + n + " branch(es)";
             }
+            else if (kind == ContractNodes.NoneOf)
+            {
+                logic = NewParameter("None", anyNode.DisplayName);
+                defaultTitle = "Don't do any of these";
+                summary = "none of " + n + " branch(es) (doing any fails the contract)";
+                report.Note(anyNode, label + " counts as done straight away, so '" + join.DisplayName +
+                                     "' follows at once; it fails the contract if any of its branches is completed, from the " +
+                                     "moment the contract is accepted.");
+            }
             else if (kind == ContractNodes.AtMost)
             {
                 if (count < 0)
@@ -1084,32 +2869,22 @@ namespace ContractBuilder.Core
             {
                 if (n == 1) report.Note(anyNode, label + " has only one branch, so it's just a normal sequence.");
                 if (!sameVessel) logic = NewParameter("All", anyNode.DisplayName);
-                defaultTitle = sameVessel ? "With one vessel, in any order" : "Complete all of these, in any order";
+                defaultTitle = sameVessel && !nestedSameVessel ? "With one vessel, in any order" : "Complete all of these, in any order";
                 summary = "all " + n + " branch(es) in any order";
             }
 
+            if (nestedSameVessel && logic == null) logic = NewParameter("All", anyNode.DisplayName);
             if (logic != null) foreach (var p in branchParams) logic.AddNode(p);
 
             CfgNode block;
-            if (sameVessel)
+            if (sameVessel && !nestedSameVessel)
             {
                 block = NewParameter("VesselParameterGroup", anyNode.DisplayName + (logic != null ? " vessel" : ""));
                 bool contractVessel = blockVessel.Kind == VesselKind.Contract;
-                if (contractVessel)
-                {
-                    SetContractVesselGroup(block, blockVessel.Name, anyNode, false);
-                    // Default line: the vessel's name (its objectives are listed under it)
-                    if (string.IsNullOrEmpty(customTitle)) customTitle = logic != null ? "With " + blockVessel.Name : blockVessel.Name;
-                }
-                else if (!playerVesselDefined)
-                {
-                    block.AddValue("define", PlayerVesselName);
-                    playerVesselDefined = true;
-                }
-                else
-                {
-                    block.AddValue("vessel", PlayerVesselName);
-                }
+                foreach (var kv in vesselClaim.Values) block.Values.Add(kv);
+                foreach (var check in vesselClaim.Nodes) block.AddNode(check);   // (checks that it's a different vessel)
+                // Default line for a contract vessel: its name (its objectives are listed under it)
+                if (contractVessel && string.IsNullOrEmpty(customTitle)) customTitle = logic != null ? "With " + blockVessel.Name : blockVessel.Name;
                 if (logic != null)
                 {
                     logic.AddValue("title", defaultTitle);
@@ -1130,6 +2905,10 @@ namespace ContractBuilder.Core
             report.Note(anyNode, "Exported as " + summary + (sameVessel ? " with the same vessel" : "") +
                                  ", then '" + join.DisplayName + "'.");
             result.Add(block);
+            // The group's own parameter, for Objective Options docked onto the logic node
+            string blockName = block.GetValue("name");
+            nodeCompletionParam[anyNode.Id] = blockName;
+            ownParams.Add(anyNode.Id + "|" + blockName);
             return result;
         }
 
@@ -1343,6 +3122,50 @@ namespace ContractBuilder.Core
                 }
             }
             return found;
+        }
+
+        /// <summary>
+        /// End node only makes sense on a step of the flow. Setup, requirement, variable and logic-group nodes, docked
+        /// nodes and whole-contract rules can't end the contract (the editor hides the checkbox on them; older projects
+        /// may still have it ticked).
+        /// </summary>
+        private void CheckEndNodes()
+        {
+            foreach (var node in mission.NodeOrder)
+            {
+                if (!node.IsEnd || node.IsStart) continue;
+                string why = NotAnEndNodeReason(node);
+                if (why != null)
+                {
+                    report.Error(node, "'" + node.DisplayName + "' is marked as an End node, but " + why + ", so it can't end the " +
+                                       "contract. Untick End node (in its settings), and mark the last step of that path instead.");
+                }
+            }
+        }
+
+        /// <summary>Why a node can't be an End node, or null if it can. The plugin's EndNodeRules mirror this.</summary>
+        private string NotAnEndNodeReason(MissionNode node)
+        {
+            if (!string.IsNullOrEmpty(node.DockParentId)) return "it's docked onto another node";
+            foreach (var a in node.Actions)
+            {
+                string name = a.GetValue("name");
+                if (name == ContractNodes.SettingsModule || name == ContractNodes.ContractGroup || name == ContractNodes.CustomConfig ||
+                    name == ContractNodes.ContractVariable || name == ContractNodes.ContractVessel || name == ContractNodes.SpawnOptions ||
+                    name == ContractNodes.Waypoint)
+                    return "it's a setup node";
+                if (name == ContractNodes.ObjectiveOptions || name == ContractNodes.UseVariables || name == ContractNodes.RepeatForEach) return "it's an add-on for an objective";
+                if (ContractNodes.IsRequirementModule(name)) return "it's a requirement";
+                if (IsLogicModule(name)) return "it's a logic group (put the End on the node its branches join, or later)";
+            }
+            foreach (var t in node.AllTests)
+            {
+                string name = t.GetValue("name");
+                if (name == "TestCBMissionTimer" || name == "TestCBCountdown" ||
+                    (name == "TestCBFlightConditions" && t.GetBool("failWhenUnmet", false)))
+                    return "it's a rule for the whole contract that stays unconnected";
+            }
+            return null;
         }
 
         private void ClassifyModules()
@@ -1572,7 +3395,8 @@ namespace ContractBuilder.Core
                 }
                 else if (CanFail(c))
                 {
-                    CompileFailure(c, trigger);
+                    // (once the objectives are built: a failure condition can watch a vessel they identify)
+                    deferredFailures.Add(new KeyValuePair<MissionNode, Trigger>(c, trigger));
                 }
                 else if (c.HasTests || c.Actions.Count > 0)
                 {
@@ -1851,8 +3675,7 @@ namespace ContractBuilder.Core
                 {
                     string situation = name == "TestVesselSituationLanded" ? "LANDED"
                         : name == "TestVesselSituationSplashed" ? "SPLASHED" : "FLYING";
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     var rs = NewParameter("ReachState", node.DisplayName);
                     rs.AddValue("situation", situation);
                     m.Params.Add(rs);
@@ -1865,8 +3688,7 @@ namespace ContractBuilder.Core
 
                 case "TestSOIReached":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     string body = t.GetValue("bodyName");
                     if (!CheckBody(body, node)) return null;
                     var rs = NewParameter("ReachState", node.DisplayName);
@@ -1875,60 +3697,11 @@ namespace ContractBuilder.Core
                     return m;
                 }
 
-                case "TestScienceExperiment":
-                {
-                    string experiment = t.GetValue("experimentID");
-                    if (string.IsNullOrEmpty(experiment))
-                    {
-                        report.Error(node, "Science Experiment test has no experiment selected.");
-                        return null;
-                    }
-                    var cs = NewParameter("CollectScience", node.DisplayName);
-                    cs.AddValue("experiment", experiment);
-                    var biome = t.GetNode("BIOMEDATA");
-                    string body = biome != null ? biome.GetValue("bodyName") : null;
-                    string biomeName = biome != null ? biome.GetValue("biomeName") : null;
-                    if (!string.IsNullOrEmpty(body) && body != "AnyValid")
-                    {
-                        if (!CheckBody(body, node)) return null;
-                        // CC reads "biome" as a biome name on the body given by targetBody
-                        cs.AddValue("targetBody", body);
-                        if (!string.IsNullOrEmpty(biomeName)) cs.AddValue("biome", biomeName);
-                    }
-                    else
-                    {
-                        body = null;
-                    }
-                    string situation = t.GetValue("experimentSituation");
-                    if (!string.IsNullOrEmpty(situation))
-                    {
-                        // On airless bodies the "flying" bands don't exist; the equivalent altitude
-                        // bands are the "in space" ones.
-                        if (body != null && options.Bodies.Exists(body) && !options.Bodies.HasAtmosphere(body))
-                        {
-                            string replacement = null;
-                            if (situation == "FlyingHigh") replacement = "InSpaceHigh";
-                            else if (situation == "FlyingLow") replacement = "InSpaceLow";
-                            if (replacement != null)
-                            {
-                                report.Note(node, body + " has no atmosphere, so the science situation '" + situation +
-                                                  "' was changed to '" + replacement + "'.");
-                                situation = replacement;
-                            }
-                        }
-                        if (!CheckSituationPossible(situation, body, node)) return null;
-                        cs.AddValue("situation", situation);
-                    }
-                    if (t.GetValue("DeployorReceived") == "Received") cs.AddValue("recoveryMethod", "RecoverOrTransmit");
-                    m.Params.Add(cs);
-                    m.Vessel = new VesselRef { Kind = VesselKind.None };
-                    return m;
-                }
+                case "TestScienceExperiment": return MapScienceExperiment(t, node, m);
 
                 case "TestVesselCrewCount":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     int amount = (int)Math.Round(t.GetDouble("crewAmount", 1));
                     int min, max;
                     if (!ComparisonToRange(t.GetValue("comparisonOperator", "GreaterThanorEqual"), amount, node, out min, out max)) return null;
@@ -1958,40 +3731,16 @@ namespace ContractBuilder.Core
 
                 case "TestVesselRecovery":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     m.Params.Add(NewParameter("RecoverVessel", node.DisplayName));
                     return m;
                 }
 
-                case "TestPlantFlag":
-                {
-                    var pf = NewParameter("PlantFlag", node.DisplayName);
-                    string choice = t.GetValue("locationChoice", "anyData");
-                    if (choice == "bodyData")
-                    {
-                        var bd = t.GetNode("BODYDATA");
-                        string body = bd != null ? bd.GetValue("bodyName") : null;
-                        if (!string.IsNullOrEmpty(body) && body != "AnyValid")
-                        {
-                            if (!CheckBody(body, node)) return null;
-                            pf.AddValue("targetBody", body);
-                        }
-                    }
-                    else if (choice != "anyData")
-                    {
-                        report.Error(node, "Plant Flag with location '" + choice + "' isn't supported yet (use a body or anywhere).");
-                        return null;
-                    }
-                    m.Params.Add(pf);
-                    m.Vessel = new VesselRef { Kind = VesselKind.None };
-                    return m;
-                }
+                case "TestPlantFlag": return MapPlantFlag(t, node, m);
 
                 case "TestVesselAltitude":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     double alt = t.GetDouble("altitude");
                     bool radar = t.GetBool("useRadarAltimiter");
                     var rs = NewParameter("ReachState", node.DisplayName);
@@ -2001,36 +3750,11 @@ namespace ContractBuilder.Core
                     return m;
                 }
 
-                case "TestVesselVelocity":
-                {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
-                    string speedType = t.GetValue("speedType", "SurfaceVelocity");
-                    string mode;
-                    if (speedType == "SurfaceVelocity") mode = "SURFACE";
-                    else if (speedType == "OrbitalVelocity") mode = "ORBIT";
-                    else
-                    {
-                        report.Error(node, "Velocity test type '" + speedType + "' isn't supported yet (surface or orbital only).");
-                        return null;
-                    }
-                    string reference = t.GetValue("referenceBody", "Default");
-                    if (reference != "Default")
-                    {
-                        report.Error(node, "Velocity relative to a chosen body isn't supported yet.");
-                        return null;
-                    }
-                    var rs = NewParameter("ReachState", node.DisplayName);
-                    if (!AddMinMax(rs, "minSpeed", "maxSpeed", t.GetValue("comparisonOperator", "GreaterThan"), t.GetDouble("velocity"), node)) return null;
-                    rs.AddValue("speedMode", mode);
-                    m.Params.Add(rs);
-                    return m;
-                }
+                case "TestVesselVelocity": return MapVesselVelocity(t, node, m);
 
                 case "TestVesselMass":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     var vm = NewParameter("VesselMass", node.DisplayName);
                     if (!AddMinMax(vm, "minMass", "maxMass", t.GetValue("comparisonOperator", "GreaterThan"), t.GetDouble("mass"), node)) return null;
                     m.Params.Add(vm);
@@ -2038,30 +3762,7 @@ namespace ContractBuilder.Core
                 }
 
                 case "TestTimeSinceNode":
-                case "TestMissionTime":
-                {
-                    string op = t.GetValue("comparisonOperator", "GreaterThan");
-                    if (op != "GreaterThan" && op != "GreaterThanorEqual")
-                    {
-                        report.Error(node, "'Less than' time limits can only be exported as a failure branch " +
-                                           "(time runs out -> mission failed), not as an objective.");
-                        return null;
-                    }
-                    var d = NewParameter("Duration", node.DisplayName);
-                    d.AddValue("duration", FormatDuration(t.GetDouble("time")));
-                    if (name == "TestMissionTime" || !SetTimerStart(d, t.GetValue("nodeID"), trigger, node, "startCriteria", "PARAMETER_COMPLETION", "CONTRACT_ACCEPTANCE"))
-                    {
-                        if (name == "TestMissionTime") d.AddValue("startCriteria", "CONTRACT_ACCEPTANCE");
-                        else return null;
-                    }
-                    if (name == "TestMissionTime")
-                    {
-                        report.Note(node, "Mission time is measured from when the contract is accepted.");
-                    }
-                    m.Params.Add(d);
-                    m.Vessel = new VesselRef { Kind = VesselKind.None };
-                    return m;
-                }
+                case "TestMissionTime": return MapTimeSinceNode(t, node, m, trigger, name);
 
                 case "TestDistance":
                     return MapDistance(t, node, m);
@@ -2069,8 +3770,7 @@ namespace ContractBuilder.Core
                 // ---- Contract Builder objective nodes ----
                 case "TestCBHasAntenna":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     var p = NewParameter("HasAntenna", node.DisplayName);
                     string kind = t.GetValue("antennaType", "Transmit");
                     p.AddValue("antennaType", kind == "Relay" ? "RELAY" : kind == "Either" ? "EITHER" : "TRANSMIT");
@@ -2084,8 +3784,7 @@ namespace ContractBuilder.Core
 
                 case "TestCBCrewCapacity":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     var p = NewParameter("HasCrewCapacity", node.DisplayName);
                     int min = (int)Math.Max(0, Math.Round(t.GetDouble("minCapacity", 1)));
                     int max = (int)Math.Max(0, Math.Round(t.GetDouble("maxCapacity", 0)));
@@ -2096,32 +3795,38 @@ namespace ContractBuilder.Core
                     return m;
                 }
 
-                case "TestCBVesselAstronauts":
+                case "TestCBReachSpace":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
-                    // HasCrew (the vessel's crew), not CC's HasAstronaut, which counts the whole Astronaut Complex roster
-                    var p = NewParameter("HasCrew", node.DisplayName);
-                    string trait = t.GetValue("trait", "Any");
-                    int minXp = (int)Math.Round(t.GetDouble("minExperience", 0)), maxXp = (int)Math.Round(t.GetDouble("maxExperience", 5));
-                    int min = (int)Math.Max(0, Math.Round(t.GetDouble("minCount", 1))), max = (int)Math.Max(0, Math.Round(t.GetDouble("maxCount", 0)));
-                    if (minXp < 0 || maxXp > 5 || minXp > maxXp) { report.Error(node, "Vessel Has Astronauts: experience levels must be 0-5, minimum not above maximum."); return null; }
-                    if (max > 0 && max < min) { report.Error(node, "Vessel Has Astronauts: 'at most' is lower than 'at least'."); return null; }
-                    if (trait != "Any") p.AddValue("trait", trait);
-                    if (minXp > 0) p.AddValue("minExperience", minXp);
-                    if (maxXp < 5) p.AddValue("maxExperience", maxXp);
-                    p.AddValue("minCrew", min);
-                    // CC counts tourists and rescued (unowned) Kerbals only when there's no maximum
-                    if (max > 0) p.AddValue("maxCrew", max);
-                    else if (min == 0) p.AddValue("maxCrew", 0);
-                    m.Params.Add(p);
+                    if (!TakeVessel(t, node, m)) return null;
+                    m.Params.Add(NewParameter("ReachSpace", node.DisplayName));
                     return m;
                 }
 
+                case "TestCBAstronautsHired":
+                {
+                    // CC's HasAstronaut: Kerbals in the Astronaut Complex (not on a vessel)
+                    var p = NewParameter("HasAstronaut", node.DisplayName);
+                    string trait = t.GetValue("trait", "Any");
+                    int minXp = (int)Math.Round(t.GetDouble("minExperience", 0)), maxXp = (int)Math.Round(t.GetDouble("maxExperience", 5));
+                    int min = (int)Math.Round(t.GetDouble("minCount", 1)), max = (int)Math.Round(t.GetDouble("maxCount", 0));
+                    if (minXp < 0 || maxXp > 5 || minXp > maxXp) { report.Error(node, "Astronauts Hired: experience levels must be 0-5, minimum not above maximum."); return null; }
+                    if (min < 1) { report.Error(node, "Astronauts Hired: 'at least' must be 1 or more."); return null; }
+                    if (max > 0 && max < min) { report.Error(node, "Astronauts Hired: 'at most' is lower than 'at least'."); return null; }
+                    if (trait != "Any") p.AddValue("trait", trait);
+                    if (minXp > 0) p.AddValue("minExperience", minXp);
+                    if (maxXp < 5) p.AddValue("maxExperience", maxXp);
+                    p.AddValue("minCount", min);
+                    if (max > 0) p.AddValue("maxCount", max);
+                    m.Params.Add(p);
+                    m.Vessel = new VesselRef { Kind = VesselKind.None };
+                    return m;
+                }
+
+                case "TestCBVesselAstronauts": return MapVesselAstronauts(t, node, m);
+
                 case "TestCBHasResource":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     string res = (t.GetValue("resource") ?? "").Trim();
                     if (res.Length == 0) { report.Error(node, "Vessel Has Resource: enter a resource name (e.g. Ore)."); return null; }
                     bool capacity = t.GetValue("measure", "Amount") == "Capacity";
@@ -2138,8 +3843,7 @@ namespace ContractBuilder.Core
 
                 case "TestCBResourceConsumption":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     string res = (t.GetValue("resource") ?? "").Trim();
                     if (res.Length == 0) { report.Error(node, "Resource Use Rate: enter a resource name."); return null; }
                     double min = t.GetDouble("minRate", 0), max = t.GetDouble("maxRate", 0);
@@ -2152,37 +3856,11 @@ namespace ContractBuilder.Core
                     return m;
                 }
 
-                case "TestCBHasParts":
-                {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
-                    string value = (t.GetValue("value") ?? "").Trim();
-                    if (value.Length == 0) { report.Error(node, "Vessel Has Parts: enter what to look for."); return null; }
-                    string check = t.GetValue("check", "Part");
-                    string key = check == "PartModule" ? "partModule" : check == "PartModuleType" ? "partModuleType"
-                        : check == "Category" ? "category" : check == "Manufacturer" ? "manufacturer" : "part";
-                    int min = (int)Math.Max(0, Math.Round(t.GetDouble("minCount", 1))), max = (int)Math.Max(0, Math.Round(t.GetDouble("maxCount", 0)));
-                    if (max > 0 && max < min) { report.Error(node, "Vessel Has Parts: 'at most' is lower than 'at least'."); return null; }
-                    var p = NewParameter("PartValidation", node.DisplayName);
-                    var values = value.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
-                    if ((key == "category" || key == "manufacturer") && values.Length > 1)
-                    {
-                        report.Error(node, "Vessel Has Parts: only one category or manufacturer can be checked at a time.");
-                        return null;
-                    }
-                    foreach (var v in values) if (v.Trim().Length > 0) p.AddValue(key, v.Trim());
-                    p.AddValue("minCount", min);
-                    // CC's default maximum is "no limit", except "at least 0" which means "none".
-                    if (max > 0) p.AddValue("maxCount", max);
-                    else if (min == 0) p.AddValue("maxCount", 0);
-                    m.Params.Add(p);
-                    return m;
-                }
+                case "TestCBHasParts": return MapHasParts(t, node, m);
 
                 case "TestCBVesselType":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     var p = NewParameter("VesselIsType", node.DisplayName);
                     p.AddValue("vesselType", t.GetValue("vesselType", "Station"));
                     m.Params.Add(p);
@@ -2191,8 +3869,7 @@ namespace ContractBuilder.Core
 
                 case "TestCBNoStaging":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     var p = NewParameter("NoStaging", node.DisplayName);
                     p.AddValue("failContract", t.GetBool("failContract", true));
                     m.Params.Add(p);
@@ -2202,16 +3879,14 @@ namespace ContractBuilder.Core
                 case "TestCBNewVessel":
                 case "TestCBReturnHome":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     m.Params.Add(NewParameter(name == "TestCBNewVessel" ? "NewVessel" : "ReturnHome", node.DisplayName));
                     return m;
                 }
 
                 case "TestCBVesselDestroyed":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     var p = NewParameter("VesselDestroyed", node.DisplayName);
                     if (t.GetBool("mustImpactTerrain")) p.AddValue("mustImpactTerrain", true);
                     m.Params.Add(p);
@@ -2220,21 +3895,20 @@ namespace ContractBuilder.Core
 
                 case "TestCBNotVessel":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     var other = ResolveVessel(t.GetValue("otherVesselID"), node);
                     if (other == null) return null;
                     var p = NewParameter("IsNotVessel", node.DisplayName);
                     if (other.Kind == VesselKind.None) { report.Error(node, "Not That Vessel: pick the vessel it must not be."); return null; }
-                    if (!AddVesselReference(p, other, node)) return null;
+                    // A vessel that's never identified is simply never this one, so no check here.
+                    if (!AddVesselReference(p, other, node, false)) return null;
                     m.Params.Add(p);
                     return m;
                 }
 
                 case "TestCBOrbitalSurvey":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     string body = (t.GetValue("body") ?? "").Trim();
                     if (!CheckBody(body, node)) return null;
                     var p = NewParameter("PerformOrbitalSurvey", node.DisplayName);
@@ -2243,222 +3917,16 @@ namespace ContractBuilder.Core
                     return m;
                 }
 
-                case "TestCBOrbitSlot":
-                {
-                    // A circular orbit plus a position in it. The position is a marker vessel spawned at that spot of the
-                    // orbit (as the Constellations contract pack does); the vessel must be within a distance of it.
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
-                    string body = (t.GetValue("body") ?? "").Trim();
-                    if (!CheckBody(body, node)) return null;
-                    double radius = options.Bodies.Radius(body), gm = options.Bodies.GravParameter(body);
-                    int bodyIndex = options.Bodies.IndexOf(body);
-                    if (radius <= 0 || gm <= 0 || bodyIndex < 0)
-                    {
-                        report.Error(node, ContractVariables.ReferenceName(body) != null
-                            ? "Orbit Slot: the orbit is worked out from the body's size, so it needs a fixed body, not a variable."
-                            : "Orbit Slot: '" + body + "' isn't a body the Contract Builder knows the size of.");
-                        return null;
-                    }
-
-                    double sma;
-                    if (t.GetValue("sizeBy", "Period") == "Period")
-                    {
-                        double minutes = t.GetDouble("periodMinutes", 0);
-                        if (minutes <= 0) { report.Error(node, "Orbit Slot: the orbital period must be above 0."); return null; }
-                        double tSec = minutes * 60.0;
-                        sma = Math.Pow(gm * tSec * tSec / (4 * Math.PI * Math.PI), 1.0 / 3.0);
-                    }
-                    else
-                    {
-                        double km = t.GetDouble("altitudeKm", 0);
-                        if (km <= 0) { report.Error(node, "Orbit Slot: the altitude must be above 0."); return null; }
-                        sma = radius + km * 1000.0;
-                    }
-                    double altitude = sma - radius;
-                    double altTol = Math.Max(0, t.GetDouble("altitudeToleranceKm", 25)) * 1000.0;
-                    if (altitude - altTol <= 0) { report.Error(node, "Orbit Slot: the orbit (with its tolerance) is below the surface."); return null; }
-                    double inc = t.GetDouble("inclination", 0), incTol = Math.Max(0, t.GetDouble("inclinationTolerance", 1));
-                    double lan = t.GetDouble("ascendingNode", 0), phase = t.GetDouble("phase", 0), phaseTol = t.GetDouble("phaseTolerance", 5);
-                    if (inc < 0 || inc > 180) { report.Error(node, "Orbit Slot: the inclination must be 0 to 180 degrees."); return null; }
-                    if (phaseTol <= 0 || phaseTol > 90) { report.Error(node, "Orbit Slot: the position tolerance must be above 0 and at most 90 degrees."); return null; }
-
-                    string slot = CfgNode.SanitizeText(t.GetValue("slotName", "")).Trim();
-                    if (slot.Length == 0) slot = node.DisplayName + " slot";
-                    if (!slotNames.Add(slot) || contractVesselsByName.ContainsKey(slot))
-                    {
-                        report.Error(node, "Orbit Slot: the slot name '" + slot + "' is already used in this contract; give each slot its own name.");
-                        return null;
-                    }
-
-                    // Period window for the altitude window, for the objective's text and Contract Configurator's check
-                    Func<double, double> periodOf = a => 2 * Math.PI * Math.Sqrt(a * a * a / gm);
-                    var o = NewParameter("Orbit", node.DisplayName);
-                    o.AddValue("targetBody", body);
-                    o.AddValue("minPeA", Math.Round(altitude - altTol));
-                    o.AddValue("maxApA", Math.Round(altitude + altTol));
-                    o.AddValue("minPeriod", Math.Round(periodOf(sma - altTol)) + "s");
-                    o.AddValue("maxPeriod", Math.Round(periodOf(sma + altTol)) + "s");
-                    if (inc - incTol > 0) o.AddValue("minInclination", CfgNode.FormatNumber(inc - incTol));
-                    o.AddValue("maxInclination", CfgNode.FormatNumber(Math.Min(180, inc + incTol)));
-                    o.AddValue("title", "Orbit " + body + " at " + Math.Round(altitude / 1000.0).ToString(CultureInfo.InvariantCulture) + " km (" +
-                                        FormatPeriod(periodOf(sma)) + " period), inclination " + CfgNode.FormatNumber(inc) + "°");
-                    m.Params.Add(o);
-
-                    if (slotMarkers == null)
-                    {
-                        slotMarkers = NewBehaviour("SpawnVessel", "Orbit slot markers");
-                        slotMarkerCleanup = NewBehaviour("DestroyVessel", "Remove orbit slot markers");
-                        slotMarkerCleanup.AddValue("onState", "CONTRACT_COMPLETED");
-                    }
-                    var marker = slotMarkers.AddNode("VESSEL");
-                    marker.AddValue("name", slot);
-                    marker.AddValue("craftPart", SlotMarkerPart);
-                    marker.AddValue("vesselType", "DroppedPart");
-                    marker.AddValue("owned", false);
-                    marker.AddValue("targetBody", body);
-                    var orbit = marker.AddNode("ORBIT");
-                    orbit.AddValue("SMA", sma);
-                    orbit.AddValue("ECC", 0);
-                    orbit.AddValue("INC", inc);
-                    orbit.AddValue("LPE", 0);
-                    orbit.AddValue("LAN", lan);
-                    orbit.AddValue("MNA", (phase % 360.0) * Math.PI / 180.0);
-                    orbit.AddValue("EPH", 0);
-                    orbit.AddValue("REF", bodyIndex);
-                    slotMarkerCleanup.AddValue("vessel", slot);
-
-                    // Chord length for the angle tolerance: how far from the marker counts as "in the slot"
-                    double distance = 2 * sma * Math.Sin(phaseTol * Math.PI / 360.0);
-                    var rv = NewParameter("Rendezvous", node.DisplayName + " position");
-                    rv.AddValue("vessel", slot);
-                    rv.AddValue("distance", Math.Round(distance));
-                    rv.AddValue("title", "Within " + Math.Round(distance / 1000.0).ToString(CultureInfo.InvariantCulture) + " km of '" + slot +
-                                         "' (" + CfgNode.FormatNumber(phaseTol) + "° either side)");
-                    m.Params.Add(rv);
-                    KeepTogether(m, node);
-                    report.Note(node, "'" + slot + "' marks the slot: a small unowned marker spawned in the target orbit when the contract is accepted " +
-                                      "(target it in the map view to plan the approach) and removed when the contract ends.");
-                    return m;
-                }
+                case "TestCBOrbitSlot": return MapOrbitSlot(t, node, m);
 
                 // ---- Waypoints ----
-                case "TestGoTo":
-                {
-                    // Landed (or splashed) within a circle on the map: a waypoint, and VisitWaypoint by horizontal distance.
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
-                    string body = (t.GetValue("bodyName") ?? "").Trim();
-                    if (!CheckBody(body, node)) return null;
-                    double lat = t.GetDouble("lat"), lon = t.GetDouble("lon"), radius = t.GetDouble("radius", 0);
-                    var wp = NewWaypoint("WAYPOINT", body, CfgNode.SanitizeText(node.DisplayName), "marker", false);
-                    wp.AddValue("latitude", lat);
-                    wp.AddValue("longitude", lon);
-                    wp.AddValue("altitude", 0);
-                    AddLocationRef(node, wp, "latitude", "longitude");
-                    var visit = NewParameter("VisitWaypoint", node.DisplayName);
-                    visit.AddValue("index", AddWaypoint(wp));
-                    if (radius > 0) visit.AddValue("horizontalDistance", radius);
-                    m.Params.Add(visit);
-                    var rs = NewParameter("ReachState", node.DisplayName + " landed");
-                    rs.AddValue("targetBody", body);
-                    rs.AddValue("situation", "LANDED");
-                    if (options.Bodies.HasOcean(body)) rs.AddValue("situation", "SPLASHED");
-                    if (!t.GetBool("ignoreSurfaceVelocity", false))
-                    {
-                        rs.AddValue("maxSpeed", Math.Max(0.1, t.GetDouble("surfaceVelocity", 0.1)));
-                        rs.AddValue("speedMode", "SURFACE");
-                    }
-                    m.Params.Add(rs);
-                    KeepTogether(m, node);
-                    return m;
-                }
+                case "TestGoTo": return MapGoTo(t, node, m);
 
-                case "TestFlyThrough":
-                {
-                    // A sphere or cone in the air: a waypoint at its centre, and VisitWaypoint by distance.
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
-                    string body = (t.GetValue("targetBody") ?? "").Trim();
-                    if (!CheckBody(body, node)) return null;
-                    double lat = t.GetDouble("lat"), lon = t.GetDouble("lon"), radius = t.GetDouble("rad", 0);
-                    double distance = radius;
-                    double altitude = t.GetDouble("alt", 0);
-                    if (t.GetValue("shape", "Sphere") == "Cone")
-                    {
-                        double lo = t.GetDouble("hConeMin", 0), hi = t.GetDouble("hConeMax", 0);
-                        altitude = (lo + hi) / 2.0;
-                        distance = Math.Max(radius, (hi - lo) / 2.0);
-                        report.Note(node, "A cone-shaped volume is exported as a sphere around its centre (Contract Configurator waypoints are spheres).");
-                    }
-                    var wp = NewWaypoint("WAYPOINT", body, CfgNode.SanitizeText(node.DisplayName), "marker", !t.GetBool("showMapNode", true));
-                    wp.AddValue("latitude", lat);
-                    wp.AddValue("longitude", lon);
-                    AddLocationRef(node, wp, "latitude", "longitude");
-                    wp.AddValue("altitude", AboveTerrain(body, lat, lon, altitude, node));
-                    var visit = NewParameter("VisitWaypoint", node.DisplayName);
-                    visit.AddValue("index", AddWaypoint(wp));
-                    if (distance > 0) visit.AddValue("distance", distance);
-                    m.Params.Add(visit);
-                    return m;
-                }
+                case "TestFlyThrough": return MapFlyThrough(t, node, m);
 
-                case "TestCBVisitLocation":
-                {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
-                    string where = t.GetValue("location", "KnownPlace");
-                    string wpName = CfgNode.SanitizeText(t.GetValue("waypointName", "")).Trim();
-                    string icon = t.GetValue("icon", "marker");
-                    string place = (t.GetValue("place") ?? "").Trim();      // "Body|PQSCity"
-                    string body = (t.GetValue("body") ?? "").Trim();
-                    string placeBody = null, city = null;
-                    int bar = place.IndexOf('|');
-                    if (bar > 0) { placeBody = place.Substring(0, bar); city = place.Substring(bar + 1); }
+                case "TestCBVisitWaypoint": return MapVisitWaypoint(t, node, m);
 
-                    CfgNode wp;
-                    if (where == "KnownPlace" || where == "NearKnownPlace")
-                    {
-                        if (string.IsNullOrEmpty(city)) { report.Error(node, "Visit Location: pick a known place."); return null; }
-                        if (!CheckBody(placeBody, node)) return null;
-                        var site = NewWaypoint("PQS_CITY", placeBody, where == "KnownPlace" ? wpName : null, icon, where != "KnownPlace");
-                        site.AddValue("pqsCity", city);
-                        int siteIndex = AddWaypoint(site);
-                        if (where == "KnownPlace")
-                        {
-                            AddVisitWaypoint(m, t, node, siteIndex, placeBody);
-                            return m;
-                        }
-                        double minKm = Math.Max(0, t.GetDouble("minDistanceKm", 0)), maxKm = t.GetDouble("maxDistanceKm", 10);
-                        if (maxKm <= 0 || maxKm < minKm) { report.Error(node, "Visit Location: the maximum distance must be above 0 and at least the minimum."); return null; }
-                        wp = NewWaypoint("RANDOM_WAYPOINT_NEAR", placeBody, wpName, icon, false);
-                        wp.AddValue("nearIndex", siteIndex);
-                        wp.AddValue("minDistance", minKm * 1000.0);
-                        wp.AddValue("maxDistance", maxKm * 1000.0);
-                        body = placeBody;
-                    }
-                    else
-                    {
-                        if (!CheckBody(body, node)) return null;
-                        wp = NewWaypoint("RANDOM_WAYPOINT", body, wpName, icon, false);
-                        if (t.GetBool("nearEquator", false)) wp.AddValue("forceEquatorial", true);
-                    }
-                    wp.AddValue("waterAllowed", t.GetBool("waterAllowed", true));
-                    switch (t.GetValue("altitudeMode", "Ground"))
-                    {
-                        case "Ground":
-                            wp.AddValue("altitude", 0);
-                            break;
-                        case "Altitude":
-                            wp.AddValue("altitude", Math.Max(0, t.GetDouble("altitude", 0)));
-                            break;
-                        default:
-                            // RandomAltitude: Contract Configurator picks a height (within the atmosphere, if any)
-                            break;
-                    }
-                    AddVisitWaypoint(m, t, node, AddWaypoint(wp), body);
-                    return m;
-                }
+                case "TestCBVisitLocation": return MapVisitLocation(t, node, m);
 
                 // ---- Nodes for other mods (only offered when the mod is installed) ----
                 case "TestCBSCANsatCoverage":
@@ -2481,38 +3949,11 @@ namespace ContractBuilder.Core
                 // (resources, part modules, orbits, crew) using Kerbalism's numbers. The contract is marked
                 // NEEDS[Kerbalism] because its resources, modules and radiation zones only exist with Kerbalism.
 
-                case "TestCBKerbalismSupplies":
-                {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
-                    extraNeeds.Add(ModDependencies.Kerbalism);
-                    int crew = (int)Math.Round(t.GetDouble("crew", 1));
-                    double days = t.GetDouble("days", 30);
-                    if (crew < 1 || days <= 0) { report.Error(node, "Kerbalism: Supplies: the crew and the number of days must be above 0."); return null; }
-                    double daySeconds = options.DaySeconds > 0 ? options.DaySeconds : 21600;
-                    int added = 0;
-                    foreach (var supply in KerbalismSupplies)
-                    {
-                        if (!t.GetBool(supply.Key, true)) continue;
-                        double perKerbalPerSecond = supply.Value;
-                        double amount = Math.Ceiling(perKerbalPerSecond * daySeconds * days * crew * 100) / 100;
-                        var p = NewParameter("HasResource", node.DisplayName + " " + supply.Key);
-                        var r = p.AddNode("RESOURCE");
-                        r.AddValue("resource", supply.Key);
-                        r.AddValue("minQuantity", amount);
-                        p.AddValue("title", supply.Key + ": at least " + CfgNode.FormatNumber(amount) + " (" + crew + " kerbal" + (crew == 1 ? "" : "s") + " for " + CfgNode.FormatNumber(days) + " days)");
-                        m.Params.Add(p);
-                        added++;
-                    }
-                    if (added == 0) { report.Error(node, "Kerbalism: Supplies: tick at least one of Food, Water and Oxygen."); return null; }
-                    report.Note(node, "Supply amounts use the consumption rates of Kerbalism's Default profile; other profiles (or recyclers on board) change what a crew really needs.");
-                    return m;
-                }
+                case "TestCBKerbalismSupplies": return MapKerbalismSupplies(t, node, m);
 
                 case "TestCBKerbalismFacility":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     extraNeeds.Add(ModDependencies.Kerbalism);
                     string module = t.GetValue("facility", "Greenhouse");
                     int min = (int)Math.Max(1, Math.Round(t.GetDouble("minCount", 1)));
@@ -2523,47 +3964,11 @@ namespace ContractBuilder.Core
                     return m;
                 }
 
-                case "TestCBKerbalismRadiation":
-                {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
-                    extraNeeds.Add(ModDependencies.Kerbalism);
-                    string zone = t.GetValue("zone", "KerbinInnerBelt");
-                    if (zone == "Heliopause")
-                    {
-                        // Kerbalism's heliopause is a sphere of 1250 Sun radii (its default radiation config)
-                        string sun = options.Bodies.NameFromIndex(0) ?? "Sun";
-                        double radius = options.Bodies.Radius(sun);
-                        if (radius <= 0) { report.Error(node, "Kerbalism: Radiation Zone: the Sun's size isn't known."); return null; }
-                        var rs = NewParameter("ReachState", node.DisplayName);
-                        rs.AddValue("targetBody", sun);
-                        rs.AddValue("minAltitude", Math.Ceiling((KerbalismHeliopauseRadii - 1) * radius));
-                        rs.AddValue("title", "Cross the heliopause (" + CfgNode.FormatNumber(Math.Round(KerbalismHeliopauseRadii * radius / 1e9, 1)) + " Gm from " + sun + ")");
-                        m.Params.Add(rs);
-                    }
-                    else
-                    {
-                        // Kerbin's belts (Kerbalism's 'earth' model, worked out from its torus shapes). An orbit inside
-                        // these limits stays inside the belt all the way round, allowing for the magnetic tilt and offset.
-                        bool inner = zone != "KerbinOuterBelt";
-                        if (!options.Bodies.Exists("Kerbin")) { report.Error(node, "Kerbalism: Radiation Zone: the belts are only known for Kerbin."); return null; }
-                        var o = NewParameter("Orbit", node.DisplayName);
-                        o.AddValue("targetBody", "Kerbin");
-                        o.AddValue("minPeA", inner ? 260000 : 1600000);
-                        o.AddValue("maxApA", inner ? 380000 : 2400000);
-                        o.AddValue("maxInclination", 10);
-                        o.AddValue("title", "Orbit inside Kerbin's " + (inner ? "inner" : "outer") + " radiation belt (" +
-                                            (inner ? "260-380 km" : "1,600-2,400 km") + ", inclination up to 10 degrees)");
-                        m.Params.Add(o);
-                    }
-                    report.Note(node, "Radiation zones use Kerbalism's default radiation config for the stock system; planet packs or other radiation configs move them.");
-                    return m;
-                }
+                case "TestCBKerbalismRadiation": return MapKerbalismRadiation(t, node, m);
 
                 case "TestCBKerbalismCrewedStay":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     extraNeeds.Add(ModDependencies.Kerbalism);
                     string body = (t.GetValue("body") ?? "").Trim();
                     if (!CheckBody(body, node)) return null;
@@ -2597,41 +4002,11 @@ namespace ContractBuilder.Core
                     return m;
                 }
 
-                case "TestCBRTHasAntenna":
-                {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
-                    int min = (int)Math.Max(0, Math.Round(t.GetDouble("minCount", 1)));
-                    int max = (int)Math.Max(0, Math.Round(t.GetDouble("maxCount", 0)));
-                    if (max > 0 && max < min) { report.Error(node, "RemoteTech: Has Antenna: 'at most' is lower than 'at least'."); return null; }
-                    double minKm = Math.Max(0, t.GetDouble("minRangeKm", 0)), maxKm = Math.Max(0, t.GetDouble("maxRangeKm", 0));
-                    if (maxKm > 0 && maxKm < minKm) { report.Error(node, "RemoteTech: Has Antenna: the maximum range is lower than the minimum."); return null; }
-                    var p = NewParameter("HasAntenna", node.DisplayName);
-                    p.AddValue("minCount", min);
-                    if (max > 0) p.AddValue("maxCount", max);
-                    string kind = t.GetValue("antennaType", "Any");
-                    if (kind == "Dish" || kind == "Omni") p.AddValue("antennaType", kind);
-                    if (minKm > 0) p.AddValue("minRange", minKm * 1000.0);
-                    if (maxKm > 0) p.AddValue("maxRange", maxKm * 1000.0);
-                    string reach = t.GetValue("mustReach", "Anything");
-                    if (reach == "ActiveVessel")
-                    {
-                        p.AddValue("activeVessel", true);
-                    }
-                    else if (reach == "CelestialBody")
-                    {
-                        string body = (t.GetValue("body") ?? "").Trim();
-                        if (!CheckBody(body, node)) return null;
-                        p.AddValue("targetBody", body);
-                    }
-                    m.Params.Add(p);
-                    return m;
-                }
+                case "TestCBRTHasAntenna": return MapRTHasAntenna(t, node, m);
 
                 case "TestCBRTKSCConnection":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     var p = NewParameter("KSCConnectivity", node.DisplayName);
                     p.AddValue("hasConnectivity", t.GetBool("connected", true));
                     m.Params.Add(p);
@@ -2640,8 +4015,7 @@ namespace ContractBuilder.Core
 
                 case "TestCBRTSignalDelay":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     double min = Math.Max(0, t.GetDouble("minDelay", 0)), max = Math.Max(0, t.GetDouble("maxDelay", 0));
                     if (min <= 0 && max <= 0) { report.Error(node, "RemoteTech: Signal Delay: set a minimum, a maximum, or both."); return null; }
                     if (max > 0 && max < min) { report.Error(node, "RemoteTech: Signal Delay: the maximum is lower than the minimum."); return null; }
@@ -2654,13 +4028,12 @@ namespace ContractBuilder.Core
 
                 case "TestCBRTVesselConnection":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     var other = ResolveVessel(t.GetValue("otherVesselID"), node);
                     if (other == null) return null;
                     if (other.Kind == VesselKind.None) { report.Error(node, "RemoteTech: Connected to Vessel: pick the vessel to connect to."); return null; }
                     var p = NewParameter("VesselConnectivity", node.DisplayName);
-                    if (!AddVesselReference(p, other, node)) return null;
+                    if (!AddVesselReference(p, other, node, t.GetBool("connected", true))) return null;
                     p.AddValue("hasConnectivity", t.GetBool("connected", true));
                     m.Params.Add(p);
                     return m;
@@ -2672,7 +4045,7 @@ namespace ContractBuilder.Core
                     if (target == null) return null;
                     if (target.Kind != VesselKind.Named)
                     {
-                        report.Error(node, "Destroy Target: pick a vessel that this contract spawns.");
+                        report.Error(node, "Destroy Target: pick a vessel that this contract spawns." + PlayerBuiltHint(t.GetValue("targetVesselID")));
                         return null;
                     }
                     var p = NewParameter("TargetDestroyed", node.DisplayName);
@@ -2702,109 +4075,40 @@ namespace ContractBuilder.Core
                     return m;
                 }
 
-                case "TestCBCarryPassengers":
+                case "TestCBCarryPassengers": return MapCarryPassengers(t, node, m);
+
+                case "TestCBRecoverPassengers":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
-                    int count = (int)Math.Round(t.GetDouble("count", 1));
-                    var names = SplitList(t.GetValue("names"));
-                    if (names.Count > 0) count = Math.Max(count, names.Count);
-                    if (count < 1) { report.Error(node, "Carry Passengers: at least one passenger."); return null; }
-                    var b = NewBehaviour("SpawnPassengers", node.DisplayName + " passengers");
-                    b.AddValue("count", count);
-                    b.AddValue("kerbalType", t.GetValue("kerbalType", "Tourist"));
-                    string trait = t.GetValue("trait", "Any");
-                    if (trait != "Any") b.AddValue("experienceTrait", trait);
-                    foreach (var n in names) b.AddValue("passengerName", n);
-                    b.AddValue("removePassengers", t.GetBool("removePassengers", true));
-                    var p = NewParameter("HasPassengers", node.DisplayName);
-                    p.AddValue("index", passengerGroups++);
-                    p.AddValue("count", count);
-                    m.Params.Add(p);
+                    var rk = NewParameter("RecoverKerbal", node.DisplayName);
+                    passengerRecoveries.Add(new PassengerRecovery { Param = rk, NodeId = t.GetValue("passengersNode"), Owner = node });
+                    m.Params.Add(rk);
+                    m.Vessel = new VesselRef { Kind = VesselKind.None };
                     return m;
                 }
 
-                case "TestCBGeneratedOrbit":
+                case "TestCBGeneratedOrbit": return MapGeneratedOrbit(t, node, m);
+
+                case "TestCBReachOrbit": return MapReachOrbit(t, node, m);
+
+                case "TestCBFlightConditions":
+                    return MapFlightConditions(t, node, m);
+
+                case "TestCBCollectScience":
+                    return MapCollectScience(t, node, m);
+
+                case ContractNodes.CustomParameter:
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
-                    string body = (t.GetValue("body") ?? "").Trim();
-                    if (!CheckBody(body, node)) return null;
-                    double alt = t.GetDouble("altitudeFactor", 0.8), inc = t.GetDouble("inclinationFactor", 0.8);
-                    if (alt < 0 || alt > 1 || inc < 0 || inc > 1) { report.Error(node, "Reach Generated Orbit: the spreads must be between 0 and 1."); return null; }
-                    if (orbitGenerator == null) orbitGenerator = NewBehaviour("OrbitGenerator", "Generated orbits");
-                    var o = orbitGenerator.AddNode("RANDOM_ORBIT");
-                    o.AddValue("type", t.GetValue("orbitType", "EQUATORIAL"));
-                    o.AddValue("targetBody", body);
-                    o.AddValue("altitudeFactor", alt);
-                    o.AddValue("inclinationFactor", inc);
-                    o.AddValue("eccentricity", Math.Max(0, t.GetDouble("eccentricity", 0)));
-                    o.AddValue("deviationWindow", Math.Max(0, t.GetDouble("deviationWindow", 10)));
-                    var p = NewParameter("ReachSpecificOrbit", node.DisplayName);
-                    p.AddValue("index", generatedOrbits++);
-                    p.AddValue("targetBody", body);
-                    p.AddValue("deviationWindow", Math.Max(0, t.GetDouble("deviationWindow", 10)));
+                    if (!TakeVessel(t, node, m)) return null;
+                    var p = CustomParameter(t, node);
+                    if (p == null) return null;
+                    customParameterOf[node.Id] = p;
                     m.Params.Add(p);
-                    return m;
-                }
-
-                case "TestCBReachOrbit":
-                {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
-                    string body = (t.GetValue("body") ?? "").Trim();
-                    if (!CheckBody(body, node)) return null;
-                    string sit = t.GetValue("situation", "Orbiting");
-                    string ccSit = sit == "SubOrbital" ? "SUB_ORBITAL" : sit == "Escaping" ? "ESCAPING" : "ORBITING";
-
-                    // value key in the node -> CC key, and limits for validation
-                    var pairs = new[]
-                    {
-                        new[] { "minApA", "maxApA", "apoapsis" }, new[] { "minPeA", "maxPeA", "periapsis" },
-                        new[] { "minAltitude", "maxAltitude", "altitude" }, new[] { "minInclination", "maxInclination", "inclination" },
-                        new[] { "minEccentricity", "maxEccentricity", "eccentricity" },
-                        new[] { "minArgumentOfPeriapsis", "maxArgumentOfPeriapsis", "argument of periapsis" },
-                        new[] { "minPeriodMinutes", "maxPeriodMinutes", "period" },
-                    };
-                    var o = NewParameter("Orbit", node.DisplayName);
-                    o.AddValue("targetBody", body);
-                    if (ccSit != "ORBITING") o.AddValue("situation", ccSit);
-                    int set = 0;
-                    foreach (var pr in pairs)
-                    {
-                        double min = t.GetDouble(pr[0], 0), max = t.GetDouble(pr[1], 0);
-                        if (min < 0 || max < 0) { report.Error(node, "Reach Orbit: the " + pr[2] + " limits can't be negative."); return null; }
-                        if (max > 0 && min > max) { report.Error(node, "Reach Orbit: the minimum " + pr[2] + " is higher than the maximum."); return null; }
-                        if ((pr[2] == "inclination" && max > 180) || (pr[2] == "argument of periapsis" && max > 360))
-                        {
-                            report.Error(node, "Reach Orbit: the " + pr[2] + " is out of range.");
-                            return null;
-                        }
-                        bool period = pr[2] == "period";
-                        string minKey = period ? "minPeriod" : pr[0], maxKey = period ? "maxPeriod" : pr[1];
-                        if (min > 0) { o.AddValue(minKey, period ? (Math.Round(min * 60) + "s") : CfgNode.FormatNumber(min)); set++; }
-                        if (max > 0) { o.AddValue(maxKey, period ? (Math.Round(max * 60) + "s") : CfgNode.FormatNumber(max)); set++; }
-                    }
-                    if (set == 0)
-                    {
-                        // Contract Configurator's Orbit needs at least one limit; with none, "be in orbit" is a ReachState.
-                        paramsByName.Remove(o.GetValue("name"));
-                        var rs = NewParameter("ReachState", node.DisplayName);
-                        rs.AddValue("targetBody", body);
-                        rs.AddValue("situation", ccSit);
-                        m.Params.Add(rs);
-                    }
-                    else
-                    {
-                        m.Params.Add(o);
-                    }
                     return m;
                 }
 
                 case "TestCBPartTest":
                 {
-                    m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-                    if (m.Vessel == null) return null;
+                    if (!TakeVessel(t, node, m)) return null;
                     string part = (t.GetValue("part") ?? "").Trim();
                     if (part.Length == 0) { report.Error(node, "Part Test: enter the part's name."); return null; }
                     string body = (t.GetValue("body") ?? "").Trim();
@@ -2818,45 +4122,11 @@ namespace ContractBuilder.Core
                     return m;
                 }
 
-                case "TestCBMissionTimer":
-                {
-                    var p = NewParameter("MissionTimer", node.DisplayName);
-                    p.AddValue("startCriteria", t.GetValue("start", "ContractAccepted") == "NextLaunch" ? "NEXT_LAUNCH" : "CONTRACT_ACCEPTANCE");
-                    p.AddValue("endCriteria", "CONTRACT_COMPLETION");
-                    m.Params.Add(p);
-                    m.Vessel = new VesselRef { Kind = VesselKind.None };
-                    return m;
-                }
+                case "TestCBMissionTimer": return MapMissionTimer(t, node, m);
 
-                case "TestPartDocking":
-                {
-                    if (t.GetValue("dockedUndocked", "Docked") != "Docked")
-                    {
-                        report.Error(node, "Undocking tests aren't supported yet.");
-                        return null;
-                    }
-                    var one = t.GetNode("PARTONE");
-                    var two = t.GetNode("PARTTWO");
-                    string idA = one != null ? one.GetValue("vesselPersistentId") : null;
-                    string idB = two != null ? two.GetValue("vesselPersistentId") : null;
-                    if (idA == idB)
-                    {
-                        report.Error(node, "Docking two ports of the same vessel can't be exported.");
-                        return null;
-                    }
-                    var a = ResolveVessel(idA, node);
-                    var b = ResolveVessel(idB, node);
-                    if (a == null || b == null) return null;
-                    if (a.Kind == VesselKind.None || b.Kind == VesselKind.None)
-                    {
-                        report.Error(node, "Docking tests need both vessels to be specific vessels.");
-                        return null;
-                    }
-                    var dk = NewParameter("Docking", node.DisplayName);
-                    if (!AddTwoVesselTarget(dk, a, b, m, node)) return null;
-                    m.Params.Add(dk);
-                    return m;
-                }
+                case "TestPartDocking": return MapPartDocking(t, node, m);
+
+                case "TestCBDocking": return MapDockingObjective(t, node, m);
 
                 case "TestVesselStateCrashed":
                 case "TestKerbalKilled":
@@ -2870,10 +4140,895 @@ namespace ContractBuilder.Core
             }
         }
 
-        private MappedTest MapOrbit(CfgNode t, MissionNode node, MappedTest m)
+        /// <summary>MapTest for TestScienceExperiment.</summary>
+        private MappedTest MapScienceExperiment(CfgNode t, MissionNode node, MappedTest m)
+        {
+            string experiment = t.GetValue("experimentID");
+            if (string.IsNullOrEmpty(experiment))
+            {
+                report.Error(node, "Science Experiment test has no experiment selected.");
+                return null;
+            }
+            var cs = NewParameter("CollectScience", node.DisplayName);
+            cs.AddValue("experiment", experiment);
+            var biome = t.GetNode("BIOMEDATA");
+            string body = biome != null ? biome.GetValue("bodyName") : null;
+            string biomeName = biome != null ? biome.GetValue("biomeName") : null;
+            if (!string.IsNullOrEmpty(body) && body != "AnyValid")
+            {
+                if (!CheckBody(body, node)) return null;
+                // CC reads "biome" as a biome name on the body given by targetBody
+                cs.AddValue("targetBody", body);
+                if (!string.IsNullOrEmpty(biomeName)) cs.AddValue("biome", biomeName);
+            }
+            else
+            {
+                body = null;
+            }
+            string situation = t.GetValue("experimentSituation");
+            if (!string.IsNullOrEmpty(situation))
+            {
+                situation = ScienceSituationFor(situation, body, node);
+                if (!CheckSituationPossible(situation, body, node)) return null;
+                cs.AddValue("situation", situation);
+            }
+            if (t.GetValue("DeployorReceived") == "Received") cs.AddValue("recoveryMethod", "RecoverOrTransmit");
+            m.Params.Add(cs);
+            m.Vessel = new VesselRef { Kind = VesselKind.None };
+            return m;
+        }
+
+        /// <summary>MapTest for TestPlantFlag.</summary>
+        private MappedTest MapPlantFlag(CfgNode t, MissionNode node, MappedTest m)
+        {
+            var pf = NewParameter("PlantFlag", node.DisplayName);
+            string choice = t.GetValue("locationChoice", "anyData");
+            if (choice == "bodyData")
+            {
+                var bd = t.GetNode("BODYDATA");
+                string body = bd != null ? bd.GetValue("bodyName") : null;
+                if (!string.IsNullOrEmpty(body) && body != "AnyValid")
+                {
+                    if (!CheckBody(body, node)) return null;
+                    pf.AddValue("targetBody", body);
+                }
+            }
+            else if (choice != "anyData")
+            {
+                report.Error(node, "Plant Flag with location '" + choice + "' isn't supported yet (use a body or anywhere).");
+                return null;
+            }
+            m.Params.Add(pf);
+            m.Vessel = new VesselRef { Kind = VesselKind.None };
+            return m;
+        }
+
+        /// <summary>MapTest for TestVesselVelocity.</summary>
+        private MappedTest MapVesselVelocity(CfgNode t, MissionNode node, MappedTest m)
+        {
+            if (!TakeVessel(t, node, m)) return null;
+            string speedType = t.GetValue("speedType", "SurfaceVelocity");
+            string mode;
+            if (speedType == "SurfaceVelocity") mode = "SURFACE";
+            else if (speedType == "OrbitalVelocity") mode = "ORBIT";
+            else
+            {
+                report.Error(node, "Velocity test type '" + speedType + "' isn't supported yet (surface or orbital only).");
+                return null;
+            }
+            string reference = t.GetValue("referenceBody", "Default");
+            if (reference != "Default")
+            {
+                report.Error(node, "Velocity relative to a chosen body isn't supported yet.");
+                return null;
+            }
+            var rs = NewParameter("ReachState", node.DisplayName);
+            if (!AddMinMax(rs, "minSpeed", "maxSpeed", t.GetValue("comparisonOperator", "GreaterThan"), t.GetDouble("velocity"), node)) return null;
+            rs.AddValue("speedMode", mode);
+            m.Params.Add(rs);
+            return m;
+        }
+
+        /// <summary>MapTest for TestTimeSinceNode, TestMissionTime.</summary>
+        private MappedTest MapTimeSinceNode(CfgNode t, MissionNode node, MappedTest m, Trigger trigger, string name)
+        {
+            string op = t.GetValue("comparisonOperator", "GreaterThan");
+            if (op != "GreaterThan" && op != "GreaterThanorEqual")
+            {
+                report.Error(node, "'Less than' time limits can only be exported as a failure branch " +
+                                   "(time runs out -> mission failed), not as an objective.");
+                return null;
+            }
+            var d = NewParameter("Duration", node.DisplayName);
+            d.AddValue("duration", FormatDuration(t.GetDouble("time")));
+            if (name == "TestMissionTime" || !SetTimerStart(d, t.GetValue("nodeID"), trigger, node, "startCriteria", "PARAMETER_COMPLETION", "CONTRACT_ACCEPTANCE"))
+            {
+                if (name == "TestMissionTime") d.AddValue("startCriteria", "CONTRACT_ACCEPTANCE");
+                else return null;
+            }
+            if (name == "TestMissionTime")
+            {
+                report.Note(node, "Mission time is measured from when the contract is accepted.");
+            }
+            m.Params.Add(d);
+            m.Vessel = new VesselRef { Kind = VesselKind.None };
+            return m;
+        }
+
+        /// <summary>MapTest for TestCBVesselAstronauts.</summary>
+        private MappedTest MapVesselAstronauts(CfgNode t, MissionNode node, MappedTest m)
+        {
+            if (!TakeVessel(t, node, m)) return null;
+            // HasCrew (the vessel's crew), not CC's HasAstronaut, which counts the whole Astronaut Complex roster
+            var p = NewParameter("HasCrew", node.DisplayName);
+            string trait = t.GetValue("trait", "Any");
+            int minXp = (int)Math.Round(t.GetDouble("minExperience", 0)), maxXp = (int)Math.Round(t.GetDouble("maxExperience", 5));
+            int min = (int)Math.Max(0, Math.Round(t.GetDouble("minCount", 1))), max = (int)Math.Max(0, Math.Round(t.GetDouble("maxCount", 0)));
+            var aboard = KerbalNames(t.GetValue("kerbals"));
+            var excluded = KerbalNames(t.GetValue("excludeKerbals"));
+            if (aboard.Count > 0)
+            {
+                // Specific Kerbals: Contract Configurator can't combine them with the trait/experience/count settings.
+                if (trait != "Any" || minXp != 0 || maxXp != 5 || min != 1 || max != 0)
+                {
+                    report.Warn(node, "Vessel Has Astronauts: with specific Kerbals aboard, the trait, experience and count " +
+                                      "settings are ignored (Contract Configurator can't combine them).");
+                }
+                foreach (var k in aboard) p.AddValue("kerbal", k);
+                foreach (var k in excluded) p.AddValue("excludeKerbal", k);
+                m.Params.Add(p);
+                return m;
+            }
+            foreach (var k in excluded) p.AddValue("excludeKerbal", k);
+            if (minXp < 0 || maxXp > 5 || minXp > maxXp) { report.Error(node, "Vessel Has Astronauts: experience levels must be 0-5, minimum not above maximum."); return null; }
+            if (max > 0 && max < min) { report.Error(node, "Vessel Has Astronauts: 'at most' is lower than 'at least'."); return null; }
+            if (trait != "Any") p.AddValue("trait", trait);
+            if (minXp > 0) p.AddValue("minExperience", minXp);
+            if (maxXp < 5) p.AddValue("maxExperience", maxXp);
+            p.AddValue("minCrew", min);
+            // CC counts tourists and rescued (unowned) Kerbals only when there's no maximum
+            if (max > 0) p.AddValue("maxCrew", max);
+            else if (min == 0) p.AddValue("maxCrew", 0);
+            m.Params.Add(p);
+            return m;
+        }
+
+        /// <summary>MapTest for TestCBHasParts.</summary>
+        private MappedTest MapHasParts(CfgNode t, MissionNode node, MappedTest m)
+        {
+            if (!TakeVessel(t, node, m)) return null;
+            string value = (t.GetValue("value") ?? "").Trim();
+            if (value.Length == 0) { report.Error(node, "Vessel Has Parts: enter what to look for."); return null; }
+            string check = t.GetValue("check", "Part");
+            string key = check == "PartModule" ? "partModule" : check == "PartModuleType" ? "partModuleType"
+                : check == "Category" ? "category" : check == "Manufacturer" ? "manufacturer" : "part";
+            int min = (int)Math.Max(0, Math.Round(t.GetDouble("minCount", 1))), max = (int)Math.Max(0, Math.Round(t.GetDouble("maxCount", 0)));
+            if (max > 0 && max < min) { report.Error(node, "Vessel Has Parts: 'at most' is lower than 'at least'."); return null; }
+            var p = NewParameter("PartValidation", node.DisplayName);
+            var values = value.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
+            if ((key == "category" || key == "manufacturer") && values.Length > 1)
+            {
+                report.Error(node, "Vessel Has Parts: only one category or manufacturer can be checked at a time.");
+                return null;
+            }
+            foreach (var v in values) if (v.Trim().Length > 0) p.AddValue(key, v.Trim());
+            p.AddValue("minCount", min);
+            // CC's default maximum is "no limit", except "at least 0" which means "none".
+            if (max > 0) p.AddValue("maxCount", max);
+            else if (min == 0) p.AddValue("maxCount", 0);
+            m.Params.Add(p);
+            return m;
+        }
+
+        /// <summary>MapTest for TestCBOrbitSlot.</summary>
+        private MappedTest MapOrbitSlot(CfgNode t, MissionNode node, MappedTest m)
+        {
+            // A circular orbit plus a position in it. The position is a marker vessel spawned at that spot of the
+            // orbit (as the Constellations contract pack does); the vessel must be within a distance of it.
+            if (!TakeVessel(t, node, m)) return null;
+            string body = (t.GetValue("body") ?? "").Trim();
+            if (!CheckBody(body, node)) return null;
+            double radius = options.Bodies.Radius(body), gm = options.Bodies.GravParameter(body);
+            int bodyIndex = options.Bodies.IndexOf(body);
+            if (radius <= 0 || gm <= 0 || bodyIndex < 0)
+            {
+                report.Error(node, ContractVariables.ReferenceName(body) != null
+                    ? "Orbit Slot: the orbit is worked out from the body's size, so it needs a fixed body, not a variable."
+                    : "Orbit Slot: '" + body + "' isn't a body the Contract Builder knows the size of.");
+                return null;
+            }
+
+            double sma;
+            if (t.GetValue("sizeBy", "Period") == "Period")
+            {
+                double minutes = t.GetDouble("periodMinutes", 0);
+                if (minutes <= 0) { report.Error(node, "Orbit Slot: the orbital period must be above 0."); return null; }
+                double tSec = minutes * 60.0;
+                sma = Math.Pow(gm * tSec * tSec / (4 * Math.PI * Math.PI), 1.0 / 3.0);
+            }
+            else
+            {
+                double km = t.GetDouble("altitudeKm", 0);
+                if (km <= 0) { report.Error(node, "Orbit Slot: the altitude must be above 0."); return null; }
+                sma = radius + km * 1000.0;
+            }
+            double altitude = sma - radius;
+            double altTol = Math.Max(0, t.GetDouble("altitudeToleranceKm", 25)) * 1000.0;
+            if (altitude - altTol <= 0) { report.Error(node, "Orbit Slot: the orbit (with its tolerance) is below the surface."); return null; }
+            double inc = t.GetDouble("inclination", 0), incTol = Math.Max(0, t.GetDouble("inclinationTolerance", 1));
+            double lan = t.GetDouble("ascendingNode", 0), phase = t.GetDouble("phase", 0), phaseTol = t.GetDouble("phaseTolerance", 5);
+            if (inc < 0 || inc > 180) { report.Error(node, "Orbit Slot: the inclination must be 0 to 180 degrees."); return null; }
+            if (phaseTol <= 0 || phaseTol > 90) { report.Error(node, "Orbit Slot: the position tolerance must be above 0 and at most 90 degrees."); return null; }
+
+            string slot = CfgNode.SanitizeText(t.GetValue("slotName", "")).Trim();
+            if (slot.Length == 0) slot = node.DisplayName + " slot";
+            if (!slotNames.Add(slot) || contractVesselsByName.ContainsKey(slot))
+            {
+                report.Error(node, "Orbit Slot: the slot name '" + slot + "' is already used in this contract; give each slot its own name.");
+                return null;
+            }
+
+            // Period window for the altitude window, for the objective's text and Contract Configurator's check
+            Func<double, double> periodOf = a => 2 * Math.PI * Math.Sqrt(a * a * a / gm);
+            var o = NewParameter("Orbit", node.DisplayName);
+            o.AddValue("targetBody", body);
+            o.AddValue("minPeA", Math.Round(altitude - altTol));
+            o.AddValue("maxApA", Math.Round(altitude + altTol));
+            o.AddValue("minPeriod", Math.Round(periodOf(sma - altTol)) + "s");
+            o.AddValue("maxPeriod", Math.Round(periodOf(sma + altTol)) + "s");
+            if (inc - incTol > 0) o.AddValue("minInclination", CfgNode.FormatNumber(inc - incTol));
+            o.AddValue("maxInclination", CfgNode.FormatNumber(Math.Min(180, inc + incTol)));
+            o.AddValue("title", "Orbit " + body + " at " + Math.Round(altitude / 1000.0).ToString(CultureInfo.InvariantCulture) + " km (" +
+                                FormatPeriod(periodOf(sma)) + " period), inclination " + CfgNode.FormatNumber(inc) + "°");
+            m.Params.Add(o);
+
+            if (slotMarkers == null)
+            {
+                slotMarkers = NewBehaviour("SpawnVessel", "Orbit slot markers");
+                slotMarkerCleanup = NewBehaviour("DestroyVessel", "Remove orbit slot markers");
+                slotMarkerCleanup.AddValue("onState", "CONTRACT_COMPLETED");
+            }
+            var marker = slotMarkers.AddNode("VESSEL");
+            marker.AddValue("name", slot);
+            marker.AddValue("craftPart", SlotMarkerPart);
+            marker.AddValue("vesselType", "DroppedPart");
+            marker.AddValue("owned", false);
+            marker.AddValue("targetBody", body);
+            var orbit = marker.AddNode("ORBIT");
+            orbit.AddValue("SMA", sma);
+            orbit.AddValue("ECC", 0);
+            orbit.AddValue("INC", inc);
+            orbit.AddValue("LPE", 0);
+            orbit.AddValue("LAN", lan);
+            orbit.AddValue("MNA", (phase % 360.0) * Math.PI / 180.0);
+            orbit.AddValue("EPH", 0);
+            orbit.AddValue("REF", bodyIndex);
+            slotMarkerCleanup.AddValue("vessel", slot);
+
+            // Chord length for the angle tolerance: how far from the marker counts as "in the slot"
+            double distance = 2 * sma * Math.Sin(phaseTol * Math.PI / 360.0);
+            var rv = NewParameter("Rendezvous", node.DisplayName + " position");
+            rv.AddValue("vessel", slot);
+            rv.AddValue("distance", Math.Round(distance));
+            rv.AddValue("title", "Within " + Math.Round(distance / 1000.0).ToString(CultureInfo.InvariantCulture) + " km of '" + slot +
+                                 "' (" + CfgNode.FormatNumber(phaseTol) + "° either side)");
+            m.Params.Add(rv);
+            KeepTogether(m, node);
+            report.Note(node, "'" + slot + "' marks the slot: a small unowned marker spawned in the target orbit when the contract is accepted " +
+                              "(target it in the map view to plan the approach) and removed when the contract ends.");
+            return m;
+        }
+
+        /// <summary>MapTest for TestGoTo.</summary>
+        private MappedTest MapGoTo(CfgNode t, MissionNode node, MappedTest m)
+        {
+            // Landed (or splashed) within a circle on the map: a waypoint, and VisitWaypoint by horizontal distance.
+            if (!TakeVessel(t, node, m)) return null;
+            string body = (t.GetValue("bodyName") ?? "").Trim();
+            if (!CheckBody(body, node)) return null;
+            double lat = t.GetDouble("lat"), lon = t.GetDouble("lon"), radius = t.GetDouble("radius", 0);
+            var wp = NewWaypoint("WAYPOINT", body, CfgNode.SanitizeText(node.DisplayName), "marker", false);
+            wp.AddValue("latitude", lat);
+            wp.AddValue("longitude", lon);
+            wp.AddValue("altitude", 0);
+            AddLocationRef(node, wp, "latitude", "longitude");
+            var visit = NewParameter("VisitWaypoint", node.DisplayName);
+            visit.AddValue("index", AddWaypoint(wp));
+            if (radius > 0) visit.AddValue("horizontalDistance", radius);
+            m.Params.Add(visit);
+            var rs = NewParameter("ReachState", node.DisplayName + " landed");
+            rs.AddValue("targetBody", body);
+            rs.AddValue("situation", "LANDED");
+            if (options.Bodies.HasOcean(body)) rs.AddValue("situation", "SPLASHED");
+            if (!t.GetBool("ignoreSurfaceVelocity", false))
+            {
+                rs.AddValue("maxSpeed", Math.Max(0.1, t.GetDouble("surfaceVelocity", 0.1)));
+                rs.AddValue("speedMode", "SURFACE");
+            }
+            m.Params.Add(rs);
+            KeepTogether(m, node);
+            return m;
+        }
+
+        /// <summary>MapTest for TestFlyThrough.</summary>
+        private MappedTest MapFlyThrough(CfgNode t, MissionNode node, MappedTest m)
+        {
+            // A sphere or cone in the air: a waypoint at its centre, and VisitWaypoint by distance.
+            if (!TakeVessel(t, node, m)) return null;
+            string body = (t.GetValue("targetBody") ?? "").Trim();
+            if (!CheckBody(body, node)) return null;
+            double lat = t.GetDouble("lat"), lon = t.GetDouble("lon"), radius = t.GetDouble("rad", 0);
+            double distance = radius;
+            double altitude = t.GetDouble("alt", 0);
+            if (t.GetValue("shape", "Sphere") == "Cone")
+            {
+                double lo = t.GetDouble("hConeMin", 0), hi = t.GetDouble("hConeMax", 0);
+                altitude = (lo + hi) / 2.0;
+                distance = Math.Max(radius, (hi - lo) / 2.0);
+                report.Note(node, "A cone-shaped volume is exported as a sphere around its centre (Contract Configurator waypoints are spheres).");
+            }
+            var wp = NewWaypoint("WAYPOINT", body, CfgNode.SanitizeText(node.DisplayName), "marker", !t.GetBool("showMapNode", true));
+            wp.AddValue("latitude", lat);
+            wp.AddValue("longitude", lon);
+            AddLocationRef(node, wp, "latitude", "longitude");
+            wp.AddValue("altitude", AboveTerrain(body, lat, lon, altitude, node));
+            var visit = NewParameter("VisitWaypoint", node.DisplayName);
+            visit.AddValue("index", AddWaypoint(wp));
+            if (distance > 0) visit.AddValue("distance", distance);
+            m.Params.Add(visit);
+            return m;
+        }
+
+        /// <summary>MapTest for TestCBVisitWaypoint.</summary>
+        private MappedTest MapVisitWaypoint(CfgNode t, MissionNode node, MappedTest m)
+        {
+            if (!TakeVessel(t, node, m)) return null;
+            var visit = NewParameter("VisitWaypoint", node.DisplayName);
+            string expression = CfgNode.SanitizeText(t.GetValue("indexExpression") ?? "").Trim();
+            if (expression.Length > 0) visit.AddValue("index", expression);
+            else
+            {
+                string id = t.GetValue("waypointNode");
+                int index;
+                if (string.IsNullOrEmpty(id) || !waypointIndexOf.TryGetValue(id, out index))
+                {
+                    report.Error(node, "Visit Waypoint: pick a Specify Waypoint node in 'Waypoint', or type the waypoint's number.");
+                    return null;
+                }
+                visit.AddValue("index", index);
+            }
+            foreach (var key in new[] { "distance", "horizontalDistance" })
+            {
+                if (string.IsNullOrEmpty((t.GetValue(key) ?? "").Trim())) continue;
+                string value;
+                if (!NumberOrExpression(t, key, "", 0, double.MaxValue, node, key == "distance" ? "how close" : "how close across the ground", out value)) return null;
+                visit.AddValue(key, value);
+            }
+            if (t.GetBool("showMessages", false)) visit.AddValue("showMessages", true);
+            if (!t.GetBool("hideOnCompletion", true)) visit.AddValue("hideOnCompletion", false);
+            m.Params.Add(visit);
+            return m;
+        }
+
+        /// <summary>MapTest for TestCBVisitLocation.</summary>
+        private MappedTest MapVisitLocation(CfgNode t, MissionNode node, MappedTest m)
+        {
+            if (!TakeVessel(t, node, m)) return null;
+            string where = t.GetValue("location", "KnownPlace");
+            var names = SplitNames(t.GetValue("waypointName"));
+            string icon = t.GetValue("icon", "marker");
+            string place = (t.GetValue("place") ?? "").Trim();      // "Body|PQSCity"
+            string body = (t.GetValue("body") ?? "").Trim();
+            string placeBody = null, city = null;
+            int bar = place.IndexOf('|');
+            if (bar > 0) { placeBody = place.Substring(0, bar); city = place.Substring(bar + 1); }
+            int count = (int)Math.Round(t.GetDouble("count", 1));
+            bool chained = t.GetBool("chained", false);
+            string reveal = t.GetValue("reveal", "Always");
+            bool hidden = reveal == "Never";
+            double minKm = Math.Max(0, t.GetDouble("minDistanceKm", 0)), maxKm = t.GetDouble("maxDistanceKm", 10);
+            bool distancesUsed = where == "NearKnownPlace" || where == "NearVessel" || (chained && count > 1);
+
+            if (count < 1 || count > 20) { report.Error(node, "Visit Location: the number of waypoints must be 1 to 20."); return null; }
+            if (where == "KnownPlace" && count > 1) { report.Error(node, "Visit Location: a known place is one waypoint; use a random location for several."); return null; }
+            if (count > 1 && t.GetBool("mustBeLanded", false))
+            {
+                report.Error(node, "Visit Location: 'Must be landed there' works with one waypoint only. Use one Visit Location per waypoint to land at each.");
+                return null;
+            }
+            if (distancesUsed && (maxKm <= 0 || maxKm < minKm)) { report.Error(node, "Visit Location: the maximum distance must be above 0 and at least the minimum."); return null; }
+
+            // One waypoint node per waypoint (Contract Configurator's "count" would shift the indexes later
+            // waypoints refer to). Chained: each after the first is near the one before.
+            int siteIndex = -1;
+            VesselRef near = null;
+            if (where == "KnownPlace" || where == "NearKnownPlace")
+            {
+                if (string.IsNullOrEmpty(city)) { report.Error(node, "Visit Location: pick a known place."); return null; }
+                if (!CheckBody(placeBody, node)) return null;
+                body = placeBody;
+                bool isSite = where == "KnownPlace";
+                var site = NewWaypoint("PQS_CITY", placeBody, isSite ? FirstName(names) : null, icon, !isSite || hidden);
+                site.AddValue("pqsCity", city);
+                siteIndex = AddWaypoint(site);
+                if (isSite)
+                {
+                    AddWaypointReveal(site, t, node);
+                    AddVisitWaypoints(m, t, node, siteIndex, 1, placeBody);
+                    return m;
+                }
+            }
+            else if (where == "NearVessel")
+            {
+                if (!CheckBody(body, node)) return null;
+                near = ResolveVessel(t.GetValue("nearVesselID"), node);
+                if (near == null) return null;
+                if (near.Kind != VesselKind.Contract && near.Kind != VesselKind.Named)
+                {
+                    report.Error(node, "Visit Location: for Near a vessel, pick a Contract Vessel or a vessel the contract spawns." +
+                                       PlayerBuiltHint(t.GetValue("nearVesselID")));
+                    return null;
+                }
+                if (m.Vessel != null && m.Vessel.Kind == near.Kind && m.Vessel.Name == near.Name)
+                {
+                    report.Error(node, "Visit Location: the vessel that must get there is '" + near.Name + "', the same vessel the spot is near. " +
+                                       "Set Vessel to the one that visits (e.g. Any, or your vessel).");
+                    return null;
+                }
+                NoteOtherSide(near, node);
+            }
+            else if (!CheckBody(body, node)) return null;
+
+            if (names.Count > 1 && names.Count > count) report.Warn(node, "Visit Location: more names than waypoints; the extra names aren't used.");
+            int firstIndex = -1, previous = -1;
+            for (int i = 0; i < count; i++)
+            {
+                CfgNode w;
+                if (chained && i > 0)
+                {
+                    w = NewWaypoint("RANDOM_WAYPOINT_NEAR", body, null, icon, hidden);
+                    w.AddValue("nearIndex", previous);
+                }
+                else if (where == "NearKnownPlace")
+                {
+                    w = NewWaypoint("RANDOM_WAYPOINT_NEAR", body, null, icon, hidden);
+                    w.AddValue("nearIndex", siteIndex);
+                }
+                else if (where == "NearVessel")
+                {
+                    w = NewWaypoint("RANDOM_WAYPOINT_NEAR", body, null, icon, hidden);
+                    w.AddValue("vessel", near.Name);
+                }
+                else
+                {
+                    w = NewWaypoint("RANDOM_WAYPOINT", body, null, icon, hidden);
+                    if (t.GetBool("nearEquator", false)) w.AddValue("forceEquatorial", true);
+                }
+                if (w.Name == "RANDOM_WAYPOINT_NEAR")
+                {
+                    w.AddValue("minDistance", minKm * 1000.0);
+                    w.AddValue("maxDistance", maxKm * 1000.0);
+                }
+                // One name for all of them, or one each in order (Contract Configurator makes up the missing ones).
+                if (names.Count == 1) w.AddValue("name", names[0]);
+                else if (i < names.Count) w.AddValue("name", names[i]);
+                w.AddValue("waterAllowed", t.GetBool("waterAllowed", true));
+                switch (t.GetValue("altitudeMode", "Ground"))
+                {
+                    case "Ground":
+                        w.AddValue("altitude", 0);
+                        break;
+                    case "Altitude":
+                        w.AddValue("altitude", Math.Max(0, t.GetDouble("altitude", 0)));
+                        break;
+                    default:
+                        // RandomAltitude: Contract Configurator picks a height (within the atmosphere, if any)
+                        break;
+                }
+                AddWaypointReveal(w, t, node);
+                previous = AddWaypoint(w);
+                if (i == 0) firstIndex = previous;
+            }
+            AddVisitWaypoints(m, t, node, firstIndex, count, body);
+            return m;
+        }
+
+        /// <summary>MapTest for TestCBKerbalismSupplies.</summary>
+        private MappedTest MapKerbalismSupplies(CfgNode t, MissionNode node, MappedTest m)
+        {
+            if (!TakeVessel(t, node, m)) return null;
+            extraNeeds.Add(ModDependencies.Kerbalism);
+            int crew = (int)Math.Round(t.GetDouble("crew", 1));
+            double days = t.GetDouble("days", 30);
+            if (crew < 1 || days <= 0) { report.Error(node, "Kerbalism: Supplies: the crew and the number of days must be above 0."); return null; }
+            double daySeconds = options.DaySeconds > 0 ? options.DaySeconds : 21600;
+            int added = 0;
+            foreach (var supply in KerbalismSupplies)
+            {
+                if (!t.GetBool(supply.Key, true)) continue;
+                double perKerbalPerSecond = supply.Value;
+                double amount = Math.Ceiling(perKerbalPerSecond * daySeconds * days * crew * 100) / 100;
+                var p = NewParameter("HasResource", node.DisplayName + " " + supply.Key);
+                var r = p.AddNode("RESOURCE");
+                r.AddValue("resource", supply.Key);
+                r.AddValue("minQuantity", amount);
+                p.AddValue("title", supply.Key + ": at least " + CfgNode.FormatNumber(amount) + " (" + crew + " kerbal" + (crew == 1 ? "" : "s") + " for " + CfgNode.FormatNumber(days) + " days)");
+                m.Params.Add(p);
+                added++;
+            }
+            if (added == 0) { report.Error(node, "Kerbalism: Supplies: tick at least one of Food, Water and Oxygen."); return null; }
+            report.Note(node, "Supply amounts use the consumption rates of Kerbalism's Default profile; other profiles (or recyclers on board) change what a crew really needs.");
+            return m;
+        }
+
+        /// <summary>MapTest for TestCBKerbalismRadiation.</summary>
+        private MappedTest MapKerbalismRadiation(CfgNode t, MissionNode node, MappedTest m)
+        {
+            if (!TakeVessel(t, node, m)) return null;
+            extraNeeds.Add(ModDependencies.Kerbalism);
+            string zone = t.GetValue("zone", "KerbinInnerBelt");
+            if (zone == "Heliopause")
+            {
+                // Kerbalism's heliopause is a sphere of 1250 Sun radii (its default radiation config)
+                string sun = options.Bodies.NameFromIndex(0) ?? "Sun";
+                double radius = options.Bodies.Radius(sun);
+                if (radius <= 0) { report.Error(node, "Kerbalism: Radiation Zone: the Sun's size isn't known."); return null; }
+                var rs = NewParameter("ReachState", node.DisplayName);
+                rs.AddValue("targetBody", sun);
+                rs.AddValue("minAltitude", Math.Ceiling((KerbalismHeliopauseRadii - 1) * radius));
+                rs.AddValue("title", "Cross the heliopause (" + CfgNode.FormatNumber(Math.Round(KerbalismHeliopauseRadii * radius / 1e9, 1)) + " Gm from " + sun + ")");
+                m.Params.Add(rs);
+            }
+            else
+            {
+                // Kerbin's belts (Kerbalism's 'earth' model, worked out from its torus shapes). An orbit inside
+                // these limits stays inside the belt all the way round, allowing for the magnetic tilt and offset.
+                bool inner = zone != "KerbinOuterBelt";
+                if (!options.Bodies.Exists("Kerbin")) { report.Error(node, "Kerbalism: Radiation Zone: the belts are only known for Kerbin."); return null; }
+                var o = NewParameter("Orbit", node.DisplayName);
+                o.AddValue("targetBody", "Kerbin");
+                o.AddValue("minPeA", inner ? 260000 : 1600000);
+                o.AddValue("maxApA", inner ? 380000 : 2400000);
+                o.AddValue("maxInclination", 10);
+                o.AddValue("title", "Orbit inside Kerbin's " + (inner ? "inner" : "outer") + " radiation belt (" +
+                                    (inner ? "260-380 km" : "1,600-2,400 km") + ", inclination up to 10 degrees)");
+                m.Params.Add(o);
+            }
+            report.Note(node, "Radiation zones use Kerbalism's default radiation config for the stock system; planet packs or other radiation configs move them.");
+            return m;
+        }
+
+        /// <summary>MapTest for TestCBRTHasAntenna.</summary>
+        private MappedTest MapRTHasAntenna(CfgNode t, MissionNode node, MappedTest m)
+        {
+            if (!TakeVessel(t, node, m)) return null;
+            int min = (int)Math.Max(0, Math.Round(t.GetDouble("minCount", 1)));
+            int max = (int)Math.Max(0, Math.Round(t.GetDouble("maxCount", 0)));
+            if (max > 0 && max < min) { report.Error(node, "RemoteTech: Has Antenna: 'at most' is lower than 'at least'."); return null; }
+            double minKm = Math.Max(0, t.GetDouble("minRangeKm", 0)), maxKm = Math.Max(0, t.GetDouble("maxRangeKm", 0));
+            if (maxKm > 0 && maxKm < minKm) { report.Error(node, "RemoteTech: Has Antenna: the maximum range is lower than the minimum."); return null; }
+            var p = NewParameter("HasAntenna", node.DisplayName);
+            p.AddValue("minCount", min);
+            if (max > 0) p.AddValue("maxCount", max);
+            string kind = t.GetValue("antennaType", "Any");
+            if (kind == "Dish" || kind == "Omni") p.AddValue("antennaType", kind);
+            if (minKm > 0) p.AddValue("minRange", minKm * 1000.0);
+            if (maxKm > 0) p.AddValue("maxRange", maxKm * 1000.0);
+            string reach = t.GetValue("mustReach", "Anything");
+            if (reach == "ActiveVessel")
+            {
+                p.AddValue("activeVessel", true);
+            }
+            else if (reach == "CelestialBody")
+            {
+                string body = (t.GetValue("body") ?? "").Trim();
+                if (!CheckBody(body, node)) return null;
+                p.AddValue("targetBody", body);
+            }
+            m.Params.Add(p);
+            return m;
+        }
+
+        /// <summary>MapTest for TestCBCarryPassengers.</summary>
+        private MappedTest MapCarryPassengers(CfgNode t, MissionNode node, MappedTest m)
+        {
+            if (!TakeVessel(t, node, m)) return null;
+            string type = t.GetValue("kerbalType", "Tourist");
+            string trait = t.GetValue("trait", "Any");
+            var names = SplitList(t.GetValue("names"));
+            string fromVariable = CfgNode.SanitizeText(t.GetValue("kerbals", ""));
+            string countText = CfgNode.SanitizeText(t.GetValue("count", ""));
+            if (countText.Length == 0) countText = "1";
+            int count;
+            bool literal = int.TryParse(countText, NumberStyles.Integer, CultureInfo.InvariantCulture, out count);
+
+            var b = NewBehaviour("SpawnPassengers", node.DisplayName + " passengers");
+            var p = NewParameter("HasPassengers", node.DisplayName);
+            var spawn = new PassengerSpawn { Behaviour = b, Param = p, Node = node };
+            if (fromVariable.Length > 0)
+            {
+                // The Kerbals of a variable (a Kerbal variable, or a list of Kerbals in Custom Config DATA)
+                string variable = ContractVariables.ReferenceName(fromVariable);
+                if (variable == null || fromVariable != "@/" + variable)
+                {
+                    report.Error(node, "Carry Passengers: 'Kerbals from a variable' must be a variable, e.g. @/tourists " +
+                                       "(put an expression such as NewKerbal(Male, \"Tito Kerman\") in a Kerbal variable).");
+                    return null;
+                }
+                if (names.Count > 0 || trait != "Any")
+                    report.Warn(node, "Carry Passengers: the passengers are " + fromVariable + "'s Kerbals, so the trait and names were left out.");
+                b.AddValue("kerbal", fromVariable);
+                spawn.Variable = fromVariable;
+            }
+            else if (names.Count > 0)
+            {
+                // Named passengers: one each (Contract Configurator creates only the named ones)
+                if (literal && count > names.Count)
+                    report.Warn(node, "Carry Passengers: " + names.Count + " names for " + count + " passengers; only the named ones are created.");
+                b.AddValue("count", names.Count);
+                if (trait != "Any") b.AddValue("experienceTrait", trait);
+                foreach (var n in names) b.AddValue("passengerName", n);
+                spawn.Count = names.Count.ToString(CultureInfo.InvariantCulture);
+            }
+            else if (type == "Tourist" && trait == "Any")
+            {
+                // Random tourists: just a number (or an expression)
+                if (literal && count < 1) { report.Error(node, "Carry Passengers: at least one passenger."); return null; }
+                b.AddValue("count", literal ? count.ToString(CultureInfo.InvariantCulture) : countText);
+                spawn.Count = literal ? count.ToString(CultureInfo.InvariantCulture) : countText;
+                spawn.Fixed = literal;
+            }
+            else
+            {
+                // Contract Configurator makes passengers it generates from a number tourists, so other types and
+                // traits need a Kerbal each
+                if (!literal || count < 1)
+                {
+                    report.Error(node, "Carry Passengers: with a passenger type other than Tourist, or a trait, the number of passengers " +
+                                       "must be a whole number of at least 1.");
+                    return null;
+                }
+                string kerbal = trait == "Any" ? "NewKerbal()" : "NewKerbalWithTrait(\"" + trait + "\")";
+                for (int i = 0; i < count; i++) b.AddValue("kerbal", kerbal);
+                spawn.Count = count.ToString(CultureInfo.InvariantCulture);
+            }
+            b.AddValue("kerbalType", type);
+            b.AddValue("removePassengers", t.GetBool("removePassengers", true));
+            passengerSpawns.Add(spawn);
+            m.Params.Add(p);
+            return m;
+        }
+
+        /// <summary>MapTest for TestCBGeneratedOrbit.</summary>
+        private MappedTest MapGeneratedOrbit(CfgNode t, MissionNode node, MappedTest m)
+        {
+            if (!TakeVessel(t, node, m)) return null;
+            string body = (t.GetValue("body") ?? "").Trim();
+            if (!CheckBody(body, node)) return null;
+            string type = t.GetValue("orbitType", "EQUATORIAL");
+            string deviation;
+            if (!NumberOrExpression(t, "deviationWindow", "10", 0, double.MaxValue, node, "the allowed deviation", out deviation)) return null;
+            if (orbitGenerator == null) orbitGenerator = NewBehaviour("OrbitGenerator", "Generated orbits");
+            if (type == "EXPRESSION")
+            {
+                // An orbit worked out from an expression (e.g. a vessel's orbit, or CreateOrbit(...))
+                string expression = CfgNode.SanitizeText(t.GetValue("orbitExpression", ""));
+                if (expression.Length == 0)
+                {
+                    report.Error(node, "Reach Generated Orbit: type the orbit expression (or pick another orbit type).");
+                    return null;
+                }
+                var f = orbitGenerator.AddNode("FIXED_ORBIT");
+                f.AddValue("targetBody", body);
+                f.AddValue("ORBIT", expression);
+                generatedOrbitBlocks[node.Id] = f;
+            }
+            else
+            {
+                string alt, inc, ecc;
+                if (!NumberOrExpression(t, "altitudeFactor", "0.8", 0, 1, node, "the altitude spread", out alt) ||
+                    !NumberOrExpression(t, "inclinationFactor", "0.8", 0, 1, node, "the inclination spread", out inc) ||
+                    !NumberOrExpression(t, "eccentricity", "0", 0, double.MaxValue, node, "the eccentricity", out ecc)) return null;
+                var o = orbitGenerator.AddNode("RANDOM_ORBIT");
+                o.AddValue("type", type);
+                o.AddValue("targetBody", body);
+                o.AddValue("altitudeFactor", alt);
+                o.AddValue("inclinationFactor", inc);
+                o.AddValue("eccentricity", ecc);
+                o.AddValue("deviationWindow", deviation);
+                generatedOrbitBlocks[node.Id] = o;
+            }
+            var p = NewParameter("ReachSpecificOrbit", node.DisplayName);
+            p.AddValue("index", generatedOrbits++);
+            p.AddValue("targetBody", body);
+            p.AddValue("deviationWindow", deviation);
+            m.Params.Add(p);
+            return m;
+        }
+
+        /// <summary>MapTest for TestCBReachOrbit.</summary>
+        private MappedTest MapReachOrbit(CfgNode t, MissionNode node, MappedTest m)
+        {
+            if (!TakeVessel(t, node, m)) return null;
+            string body = (t.GetValue("body") ?? "").Trim();
+            if (!CheckBody(body, node)) return null;
+            string sit = t.GetValue("situation", "Orbiting");
+            string ccSit = sit == "SubOrbital" ? "SUB_ORBITAL" : sit == "Escaping" ? "ESCAPING" : "ORBITING";
+
+            // value key in the node -> CC key, and limits for validation
+            var pairs = new[]
+            {
+                new[] { "minApA", "maxApA", "apoapsis" }, new[] { "minPeA", "maxPeA", "periapsis" },
+                new[] { "minAltitude", "maxAltitude", "altitude" }, new[] { "minInclination", "maxInclination", "inclination" },
+                new[] { "minEccentricity", "maxEccentricity", "eccentricity" },
+                new[] { "minArgumentOfPeriapsis", "maxArgumentOfPeriapsis", "argument of periapsis" },
+                new[] { "minPeriodMinutes", "maxPeriodMinutes", "period" },
+            };
+            var o = NewParameter("Orbit", node.DisplayName);
+            o.AddValue("targetBody", body);
+            if (ccSit != "ORBITING") o.AddValue("situation", ccSit);
+            int set = 0;
+            foreach (var pr in pairs)
+            {
+                double min = t.GetDouble(pr[0], 0), max = t.GetDouble(pr[1], 0);
+                if (min < 0 || max < 0) { report.Error(node, "Reach Orbit: the " + pr[2] + " limits can't be negative."); return null; }
+                if (max > 0 && min > max) { report.Error(node, "Reach Orbit: the minimum " + pr[2] + " is higher than the maximum."); return null; }
+                if ((pr[2] == "inclination" && max > 180) || (pr[2] == "argument of periapsis" && max > 360))
+                {
+                    report.Error(node, "Reach Orbit: the " + pr[2] + " is out of range.");
+                    return null;
+                }
+                bool period = pr[2] == "period";
+                string minKey = period ? "minPeriod" : pr[0], maxKey = period ? "maxPeriod" : pr[1];
+                if (min > 0) { o.AddValue(minKey, period ? (Math.Round(min * 60) + "s") : CfgNode.FormatNumber(min)); set++; }
+                if (max > 0) { o.AddValue(maxKey, period ? (Math.Round(max * 60) + "s") : CfgNode.FormatNumber(max)); set++; }
+            }
+            if (set == 0 && !CcValuesSetOrbitLimit(node))
+            {
+                // Contract Configurator's Orbit needs at least one limit; with none, "be in orbit" is a ReachState.
+                // (Unless Objective Options' Contract Configurator values give it one.)
+                paramsByName.Remove(o.GetValue("name"));
+                var rs = NewParameter("ReachState", node.DisplayName);
+                rs.AddValue("targetBody", body);
+                rs.AddValue("situation", ccSit);
+                m.Params.Add(rs);
+            }
+            else
+            {
+                m.Params.Add(o);
+            }
+            return m;
+        }
+
+        /// <summary>MapTest for TestCBMissionTimer.</summary>
+        private MappedTest MapMissionTimer(CfgNode t, MissionNode node, MappedTest m)
+        {
+            var p = NewParameter("MissionTimer", node.DisplayName);
+            switch (t.GetValue("start", "ContractAccepted"))
+            {
+                case "NextLaunch": p.AddValue("startCriteria", "NEXT_LAUNCH"); break;
+                case "ObjectiveCompleted":
+                    p.AddValue("startCriteria", "PARAMETER_COMPLETION");
+                    clockLinks.Add(new ClockLink { Param = p, NodeId = t.GetValue("startNode"), Key = "startParameter", Owner = node, What = "start" });
+                    break;
+                default: p.AddValue("startCriteria", "CONTRACT_ACCEPTANCE"); break;
+            }
+            if (t.GetValue("end", "ContractCompleted") == "ObjectiveCompleted")
+            {
+                p.AddValue("endCriteria", "PARAMETER_COMPLETION");
+                clockLinks.Add(new ClockLink { Param = p, NodeId = t.GetValue("endNode"), Key = "endParameter", Owner = node, What = "stop" });
+            }
+            else
+            {
+                p.AddValue("endCriteria", "CONTRACT_COMPLETION");
+            }
+            m.Params.Add(p);
+            m.Vessel = new VesselRef { Kind = VesselKind.None };
+            return m;
+        }
+
+        /// <summary>MapTest for TestPartDocking.</summary>
+        private MappedTest MapPartDocking(CfgNode t, MissionNode node, MappedTest m)
+        {
+            if (t.GetValue("dockedUndocked", "Docked") != "Docked")
+            {
+                report.Error(node, "Undocking tests aren't supported yet.");
+                return null;
+            }
+            var one = t.GetNode("PARTONE");
+            var two = t.GetNode("PARTTWO");
+            string idA = one != null ? one.GetValue("vesselPersistentId") : null;
+            string idB = two != null ? two.GetValue("vesselPersistentId") : null;
+            if (idA == idB)
+            {
+                report.Error(node, "Docking two ports of the same vessel can't be exported.");
+                return null;
+            }
+            var a = ResolveVessel(idA, node);
+            var b = ResolveVessel(idB, node);
+            if (a == null || b == null) return null;
+            a = GroupVesselFor(a);
+            if (a.Kind == VesselKind.None || b.Kind == VesselKind.None)
+            {
+                report.Error(node, "Docking tests need both vessels to be specific vessels.");
+                return null;
+            }
+            return MapDocking(a, b, m, node);
+        }
+
+        /// <summary>MapTest for TestCBDocking.</summary>
+        private MappedTest MapDockingObjective(CfgNode t, MissionNode node, MappedTest m)
+        {
+            string idA = t.GetValue("vesselID"), idB = t.GetValue("otherVesselID");
+            if (string.IsNullOrEmpty(idB) || idB == "0")
+            {
+                report.Error(node, "Docking: pick the vessel it docks with.");
+                return null;
+            }
+            if (idA == idB)
+            {
+                report.Error(node, "Docking: both vessels are the same; pick two different vessels.");
+                return null;
+            }
+            var a = ResolveVessel(idA, node);
+            var b = ResolveVessel(idB, node);
+            if (a == null || b == null) return null;
+            a = GroupVesselFor(a);
+            if (a.Kind == VesselKind.None || b.Kind == VesselKind.None)
+            {
+                report.Error(node, "Docking: both vessels must be specific vessels (a Contract Vessel, a spawned vessel or your vessel).");
+                return null;
+            }
+            return MapDocking(a, b, m, node);
+        }
+
+        /// <summary>Docking between two vessels, naming the docked vessel when a Contract Vessel is identified by it.</summary>
+        /// <summary>
+        /// Inside a same-vessel logic group, "any vessel" means the group's vessel, so tests that need a specific
+        /// vessel (Docking, Distance) use it.
+        /// </summary>
+        private VesselRef GroupVesselFor(VesselRef vessel)
+        {
+            if (vessel.Kind == VesselKind.None && playerGroupMode == PlayerGroupMode.Flatten && flattenVessel != null) return flattenVessel;
+            return vessel;
+        }
+
+        private MappedTest MapDocking(VesselRef a, VesselRef b, MappedTest m, MissionNode node)
+        {
+            var dk = NewParameter("Docking", node.DisplayName);
+            if (!AddTwoVesselTarget(dk, a, b, m, node)) return null;
+            // A Contract Vessel "identified by" this docking: the docked vessel gets its name.
+            foreach (var cv in contractVesselsByName.Values)
+            {
+                if (cv.DockingNodeId != node.Id) continue;
+                if ((a.Kind == VesselKind.Contract && a.Name == cv.Name) || (b.Kind == VesselKind.Contract && b.Name == cv.Name))
+                {
+                    report.Error(node, "'" + cv.Name + "' is the vessel this docking makes, so it can't also be one of the two vessels docking.");
+                    return null;
+                }
+                if (dk.HasValue("defineDockedVessel"))
+                {
+                    report.Error(node, "Two Contract Vessels are identified by this docking; only one can be.");
+                    return null;
+                }
+                dk.AddValue("defineDockedVessel", cv.Name);
+                definedContractVessels.Add(cv.Name);
+            }
+            m.Params.Add(dk);
+            return m;
+        }
+
+        /// <summary>Sets the objective's vessel from the node's vessel picker. False (with the error reported) when it
+        /// can't be worked out, and the node isn't exported.</summary>
+        private bool TakeVessel(CfgNode t, MissionNode node, MappedTest m)
         {
             m.Vessel = ResolveVessel(t.GetValue("vesselID"), node);
-            if (m.Vessel == null) return null;
+            return m.Vessel != null;
+        }
+
+        private MappedTest MapOrbit(CfgNode t, MissionNode node, MappedTest m)
+        {
+            if (!TakeVessel(t, node, m)) return null;
             var orbit = t.GetNode("ORBIT");
             if (orbit == null)
             {
@@ -2906,26 +5061,24 @@ namespace ContractBuilder.Core
                 return null;
             }
 
-            // Mission Builder "accuracy" is the allowed deviation from the target orbit.
+            // The exact orbit, shown in the map like stock satellite contracts (Contract Configurator's FIXED_ORBIT and
+            // ReachSpecificOrbit). Mission Builder "accuracy" becomes the allowed deviation from it.
             double accuracy = t.GetDouble("orbitAccuracy", 90);
-            double deviation = Math.Max(0.01, Math.Min(1.0, (100.0 - accuracy) / 100.0));
-
-            var o = NewParameter("Orbit", node.DisplayName);
-            o.AddValue("targetBody", body);
-            o.AddValue("minApA", Math.Floor(Math.Max(0, ap - Math.Max(1000, ap * deviation))));
-            o.AddValue("maxApA", Math.Ceiling(ap + Math.Max(1000, ap * deviation)));
-            o.AddValue("minPeA", Math.Floor(Math.Max(0, pe - Math.Max(1000, pe * deviation))));
-            o.AddValue("maxPeA", Math.Ceiling(pe + Math.Max(1000, pe * deviation)));
-            double incTolerance = Math.Max(1.0, deviation * 90.0);
-            if (inc - incTolerance > 0 || inc + incTolerance < 180)
-            {
-                o.AddValue("minInclination", Math.Max(0, Math.Floor(inc - incTolerance)));
-                o.AddValue("maxInclination", Math.Min(180, Math.Ceiling(inc + incTolerance)));
-            }
+            double deviation = Math.Max(1.0, Math.Min(100.0, 100.0 - accuracy));
+            if (orbitGenerator == null) orbitGenerator = NewBehaviour("OrbitGenerator", "Generated orbits");
+            var fixedOrbit = orbitGenerator.AddNode("FIXED_ORBIT");
+            fixedOrbit.AddValue("targetBody", body);
+            var copy = CopyOrbit(orbit);
+            if (copy.GetValue("REF") == null) copy.AddValue("REF", refIndex);
+            fixedOrbit.AddNode(copy);
+            var o = NewParameter("ReachSpecificOrbit", node.DisplayName);
+            o.AddValue("index", generatedOrbits++);
+            o.AddValue("deviationWindow", Math.Round(deviation, 2));
             m.Params.Add(o);
             report.Note(node, string.Format(CultureInfo.InvariantCulture,
-                "Orbit converted to Ap {0:0}-{1:0} m, Pe {2:0}-{3:0} m around {4} (from {5:0.#}% accuracy). Check this matches your intent.",
-                o.GetDouble("minApA"), o.GetDouble("maxApA"), o.GetDouble("minPeA"), o.GetDouble("maxPeA"), body, accuracy));
+                "Specific Orbit: the player must match this orbit around {0} (Ap {1:0} km, Pe {2:0} km, inclination {3:0.#}°) within " +
+                "{4:0.#}% (from {5:0.#}% accuracy); it's drawn in the map view. For looser limits, use Reach Orbit.",
+                body, ap / 1000.0, pe / 1000.0, inc, deviation, accuracy));
             return m;
         }
 
@@ -2949,6 +5102,7 @@ namespace ContractBuilder.Core
 
             var fromVessel = ResolveVessel(t.GetValue("distanceFromVesselID"), node);
             if (fromVessel == null) return null;
+            fromVessel = GroupVesselFor(fromVessel);
 
             if (to == "Vessel")
             {
@@ -3043,6 +5197,9 @@ namespace ContractBuilder.Core
         // Failure branches
         // ------------------------------------------------------------------
 
+        /// <summary>Failure branches met while building the objectives, built after them.</summary>
+        private readonly List<KeyValuePair<MissionNode, Trigger>> deferredFailures = new List<KeyValuePair<MissionNode, Trigger>>();
+
         private void CompileCatchAlls()
         {
             foreach (var n in mission.NodeOrder)
@@ -3065,8 +5222,9 @@ namespace ContractBuilder.Core
         }
 
         /// <summary>
-        /// A branch that can only end in failure becomes a contract parameter that fails the
-        /// contract, using Contract Configurator's built-in failure parameters.
+        /// A branch that can only end in failure becomes a contract parameter that fails the contract: Contract
+        /// Configurator's built-in failure parameters for vessel destroyed, Kerbal killed and time limits, and a None
+        /// parameter (fails when its child completes) for any other objective.
         /// </summary>
         private void CompileFailure(MissionNode c, Trigger trigger)
         {
@@ -3136,10 +5294,40 @@ namespace ContractBuilder.Core
                     param.AddValue("failContract", true);
                     break;
                 }
-                default:
-                    report.Error(c, "'" + NodeSupport.FriendlyName(t) + "' can't be turned into a contract failure condition. " +
-                                    "Supported: vessel destroyed, Kerbal killed, time limit.");
+                case "TestEmptyTrue":
+                case "TestCBMissionTimer":
+                case "TestCBCountdown":
+                    report.Error(c, "'" + NodeSupport.FriendlyName(t) + "' can't be a failure condition (it's met straight away, " +
+                                    "or is a timer of its own).");
                     return;
+                default:
+                {
+                    // Any other objective: the contract fails if it's ever completed (Contract Configurator's None).
+                    var savedMode = playerGroupMode;
+                    playerGroupMode = PlayerGroupMode.Normal;
+                    try
+                    {
+                        var mapped = MapTest(t, c, trigger);
+                        if (mapped == null) return;
+                        if (!CanWatchVessel(mapped.Vessel, c)) return;
+                        var inner = CombineGroup(new List<MappedTest> { mapped }, c);
+                        if (inner.GetValue("title") == null && !IsLeafWithGoodTitle(inner)) inner.AddValue("title", c.DisplayName);
+                        param = NewParameter("None", c.DisplayName);
+                        param.AddValue("title", "Must not happen: " + c.DisplayName);
+                        param.AddNode(inner);
+                    }
+                    finally
+                    {
+                        playerGroupMode = savedMode;
+                    }
+                    if (trigger.Kind == TriggerKind.ParamCompleted)
+                    {
+                        report.Warn(c, "This failure condition is watched from the moment the contract is accepted, not only after the " +
+                                       "step it hangs off. If it could already happen before then (e.g. on the launch pad), the contract " +
+                                       "fails straight away.");
+                    }
+                    break;
+                }
             }
 
             if (contractWide && trigger.Kind == TriggerKind.ParamCompleted)
@@ -3148,8 +5336,7 @@ namespace ContractBuilder.Core
             }
 
             // Everything after the failing test must be plain actions leading to a failed End node.
-            var failed = Trigger.Failed();
-            ApplyNodeActions(c, failed);
+            var path = new List<MissionNode> { c };
             var current = c;
             var visited = new HashSet<string>();
             while (!IsTerminal(current))
@@ -3163,31 +5350,51 @@ namespace ContractBuilder.Core
                 }
                 current = next[0];
                 if (!visited.Add(current.Id)) return;
-                ApplyNodeActions(current, failed);
+                path.Add(current);
             }
 
             CfgNode finalParam = param;
             if (vessel != null && vessel.Kind != VesselKind.None)
             {
-                bool before = playerVesselDefined;
-                // Failure conditions must reference an already-defined vessel rather than define it.
-                if (vessel.Kind == VesselKind.Player && !before)
-                {
-                    report.Error(c, "This failure condition watches your vessel, but no earlier objective identifies it. " +
-                                    "Add an objective (e.g. Orbit) for the vessel first.");
-                    return;
-                }
-                ContractVesselInfo watched;
-                if (vessel.Kind == VesselKind.Contract && contractVesselsByName.TryGetValue(vessel.Name, out watched) &&
-                    !watched.FromEarlierContract && !definedContractVessels.Contains(vessel.Name))
-                {
-                    report.Error(c, "This failure condition watches '" + vessel.Name + "', but no earlier objective identifies it. " +
-                                    "Add an objective for that vessel first.");
-                    return;
-                }
-                finalParam = WrapInVesselGroup(new List<CfgNode> { param }, vessel, c);
+                if (!CanWatchVessel(vessel, c)) return;
+                // VesselNotDestroyed names its vessel itself (Contract Configurator's own way to watch one vessel)
+                if (param.GetValue("type") == "VesselNotDestroyed")
+                    param.AddValue("vessel", vessel.Kind == VesselKind.Player ? PlayerVesselName : vessel.Name);
+                else finalParam = WrapInVesselGroup(new List<CfgNode> { param }, vessel, c);
             }
             failureParams.Add(finalParam);
+            // (so Objective Options docked onto the failure node apply to it: its text, Contract Configurator values...)
+            string finalName = finalParam.GetValue("name");
+            nodeCompletionParam[c.Id] = finalName;
+            ownParams.Add(c.Id + "|" + finalName);
+
+            // The branch's actions happen when this failure condition fails (and so the contract), not on any failure.
+            var failed = Trigger.FailedParam(finalParam.GetValue("name"), true);
+            foreach (var n in path) ApplyNodeActions(n, failed);
+        }
+
+        /// <summary>
+        /// Failure conditions must refer to a vessel an earlier objective already identifies, rather than identify it
+        /// themselves (they'd pick whichever vessel happened to meet them first).
+        /// </summary>
+        private bool CanWatchVessel(VesselRef vessel, MissionNode c)
+        {
+            if (vessel == null || vessel.Kind == VesselKind.None) return true;
+            if (vessel.Kind == VesselKind.Player && !playerVesselDefined)
+            {
+                report.Error(c, "This failure condition watches your vessel, but no objective identifies it. " +
+                                "Add an objective (e.g. Orbit) for the vessel.");
+                return false;
+            }
+            ContractVesselInfo watched;
+            if (vessel.Kind == VesselKind.Contract && contractVesselsByName.TryGetValue(vessel.Name, out watched) &&
+                !watched.FromEarlierContract && !definedContractVessels.Contains(vessel.Name))
+            {
+                report.Error(c, "This failure condition watches '" + vessel.Name + "', but no objective identifies it. " +
+                                "Add an objective for that vessel.");
+                return false;
+            }
+            return true;
         }
 
         private bool HasEffectiveTests(MissionNode n)
@@ -3205,14 +5412,44 @@ namespace ContractBuilder.Core
         private void ApplyNodeActions(MissionNode node, Trigger trigger)
         {
             ApplyActionsOf(node, trigger);
+            var dockedTrigger = DockedActionsTrigger(node, trigger);
             foreach (var id in node.DockedIds)
             {
                 var docked = mission.Get(id);
                 if (docked == null) continue;
                 // Docked nodes with tests were reported as unsupported (unless pruned as score-only).
                 if (docked.HasTests) continue;
-                ApplyActionsOf(docked, trigger);
+                ApplyActionsOf(docked, dockedTrigger);
             }
+        }
+
+        /// <summary>
+        /// Actions docked onto an objective happen when it's completed, or, with Objective Options' "Docked actions
+        /// happen when it" set to Fails, when it fails (Contract Configurator's PARAMETER_FAILED).
+        /// </summary>
+        private Trigger DockedActionsTrigger(MissionNode node, Trigger trigger)
+        {
+            if (!node.HasTests || (trigger.Kind != TriggerKind.ParamCompleted && trigger.Kind != TriggerKind.Success)) return trigger;
+            CfgNode options = null;
+            MissionNode optionsNode = null;
+            foreach (var id in node.DockedIds)
+            {
+                var docked = mission.Get(id);
+                if (docked == null) continue;
+                foreach (var a in docked.Actions)
+                {
+                    if (a.GetValue("name") == ContractNodes.ObjectiveOptions) { options = a; optionsNode = docked; }
+                }
+            }
+            if (options == null || options.GetValue("dockedActionsWhen", "Completed") != "Fails") return trigger;
+            string pname;
+            if (!nodeCompletionParam.TryGetValue(node.Id, out pname) || pname == null || !OwnsParameter(node, pname))
+            {
+                report.Warn(optionsNode, "'" + node.DisplayName + "' doesn't become an objective in the contract, so the actions docked " +
+                                         "onto it can't wait for it to fail; they happen as if it was completed.");
+                return trigger;
+            }
+            return Trigger.FailedParam(pname, !options.GetBool("optional", false));
         }
 
         private void ApplyActionsOf(MissionNode node, Trigger trigger)
@@ -3227,6 +5464,9 @@ namespace ContractBuilder.Core
                         break;
                     case "ActionDialogMessage":
                         AddDialog(trigger, a.GetValue("messageHeading"), a.GetValue("message"), a.GetValue("instructorName"));
+                        break;
+                    case "ActionCBDialogBox":
+                        AddDialogBox(a, node, trigger);
                         break;
                     case "ActionModifierFunds":
                         ApplyFunds(a, node, trigger);
@@ -3276,6 +5516,16 @@ namespace ContractBuilder.Core
         }
 
         /// <summary>CC's onState (+ parameter) for an effect that happens at <paramref name="trigger"/>.</summary>
+        /// <summary>
+        /// The node's "Whenever the contract ends" option: CONTRACT_COMPLETED (completed, failed, cancelled or expired),
+        /// wherever it's placed. Otherwise as for <see cref="AddOnState(CfgNode, Trigger)"/>.
+        /// </summary>
+        private static void AddOnState(CfgNode b, Trigger trigger, CfgNode action)
+        {
+            if (action.GetBool("whenContractEnds", false)) b.AddValue("onState", "CONTRACT_COMPLETED");
+            else AddOnState(b, trigger);
+        }
+
         private static void AddOnState(CfgNode b, Trigger trigger)
         {
             switch (trigger.Kind)
@@ -3283,6 +5533,10 @@ namespace ContractBuilder.Core
                 case TriggerKind.Accepted: b.AddValue("onState", "CONTRACT_ACCEPTED"); break;
                 case TriggerKind.Success: b.AddValue("onState", "CONTRACT_SUCCESS"); break;
                 case TriggerKind.Failed: b.AddValue("onState", "CONTRACT_FAILED"); break;
+                case TriggerKind.ParamFailed:
+                    b.AddValue("onState", "PARAMETER_FAILED");
+                    b.AddValue("parameter", trigger.Param);
+                    break;
                 default:
                     b.AddValue("onState", "PARAMETER_COMPLETED");
                     b.AddValue("parameter", trigger.Param);
@@ -3290,16 +5544,19 @@ namespace ContractBuilder.Core
             }
         }
 
-        private void NoteCompletionOnly(MissionNode node, Trigger trigger, string what)
+        /// <summary>For effects that only happen when the contract is completed. False: leave it out (it would never happen here).</summary>
+        private bool NoteCompletionOnly(MissionNode node, Trigger trigger, string what)
         {
-            if (trigger.Kind == TriggerKind.Failed)
+            if (trigger.Kind == TriggerKind.Failed || trigger.Kind == TriggerKind.ParamFailed)
             {
-                report.Warn(node, what + " only happens when the contract is completed, so on a failure path it never happens.");
+                report.Warn(node, what + " only happens when the contract is completed, so it can't happen when something fails; it was left out.");
+                return false;
             }
-            else if (trigger.Kind != TriggerKind.Success)
+            if (trigger.Kind != TriggerKind.Success)
             {
                 report.Note(node, what + " happens when the contract is completed, not at this point.");
             }
+            return true;
         }
 
         private void AddEffect(CfgNode a, string name, MissionNode node, Trigger trigger)
@@ -3310,7 +5567,7 @@ namespace ContractBuilder.Core
                 {
                     var parts = SplitList(a.GetValue("parts"));
                     if (parts.Count == 0) { report.Error(node, "Unlock Part: enter at least one part name."); return; }
-                    NoteCompletionOnly(node, trigger, "Unlocking parts");
+                    if (!NoteCompletionOnly(node, trigger, "Unlocking parts")) return;
                     var b = NewBehaviour("UnlockPart", node.DisplayName);
                     foreach (var part in parts) b.AddValue("part", part);
                     if (!a.GetBool("unlockTech", true)) b.AddValue("unlockTech", false);
@@ -3321,7 +5578,7 @@ namespace ContractBuilder.Core
                 {
                     var techs = SplitList(a.GetValue("techs"));
                     if (techs.Count == 0) { report.Error(node, "Unlock Tech: enter at least one tech node ID."); return; }
-                    NoteCompletionOnly(node, trigger, "Unlocking tech");
+                    if (!NoteCompletionOnly(node, trigger, "Unlocking tech")) return;
                     var b = NewBehaviour("UnlockTech", node.DisplayName);
                     foreach (var t in techs) b.AddValue("techID", t);
                     return;
@@ -3346,7 +5603,7 @@ namespace ContractBuilder.Core
                             if (!keep) { report.Warn(node, "Experimental Part: given at completion and taken back at completion, so it's kept instead."); keep = true; }
                             break;
                         default:
-                            report.Error(node, "Experimental Part can't be given when the contract fails.");
+                            report.Error(node, "Experimental Part can't be given when the contract or an objective fails.");
                             return;
                     }
                     b.AddValue("lockCriteria", keep ? "DO_NOT_LOCK" : "CONTRACT_COMPLETION");
@@ -3364,7 +5621,11 @@ namespace ContractBuilder.Core
                         report.Error(node, "Award Experience: enter kerbal names, or place this node after an objective so its vessel's crew get the experience.");
                         return;
                     }
-                    if (trigger.Kind == TriggerKind.Failed) { report.Error(node, "Award Experience can't be given when the contract fails."); return; }
+                    if (trigger.Kind == TriggerKind.Failed || trigger.Kind == TriggerKind.ParamFailed)
+                    {
+                        report.Error(node, "Award Experience can't be given when the contract or an objective fails.");
+                        return;
+                    }
                     var b = NewBehaviour("AwardExperience", node.DisplayName);
                     if (kerbals.Count == 0) b.AddValue("parameter", param);
                     foreach (var k in kerbals) b.AddValue("kerbal", k);
@@ -3378,7 +5639,7 @@ namespace ContractBuilder.Core
                     var kerbals = SplitList(a.GetValue("kerbals"));
                     if (kerbals.Count == 0) { report.Error(node, "Change Kerbal Type: enter at least one kerbal name."); return; }
                     var b = NewBehaviour("ChangeKerbalType", node.DisplayName);
-                    AddOnState(b, trigger);
+                    AddOnState(b, trigger, a);
                     string trait = a.GetValue("trait", "Any");
                     foreach (var k in kerbals)
                     {
@@ -3408,14 +5669,15 @@ namespace ContractBuilder.Core
                 {
                     var vessel = ResolveVessel(a.GetValue("vesselID"), node);
                     if (vessel == null) return;
-                    if (vessel.Kind != VesselKind.Named)
+                    // A vessel the contract spawns, a Contract Vessel or a Vessel variable's vessel (not the player's own)
+                    if (vessel.Kind != VesselKind.Named && vessel.Kind != VesselKind.Contract)
                     {
-                        report.Error(node, NodeSupport.FriendlyName(a) + ": pick a vessel that this contract spawns.");
+                        report.Error(node, NodeSupport.FriendlyName(a) + ": pick a vessel that this contract spawns, a Contract Vessel or a Vessel variable.");
                         return;
                     }
                     bool destroy = name == "ActionCBDestroyVessel";
                     var b = NewBehaviour(destroy ? "DestroyVessel" : "ChangeVesselOwnership", node.DisplayName);
-                    AddOnState(b, trigger);
+                    AddOnState(b, trigger, a);
                     b.AddValue("vessel", vessel.Name);
                     if (!destroy) b.AddValue("owned", a.GetBool("owned", true));
                     return;
@@ -3432,7 +5694,7 @@ namespace ContractBuilder.Core
                     var b = NewBehaviour("CopyCraftFile", node.DisplayName);
                     b.AddValue("url", url);
                     b.AddValue("craftType", a.GetValue("craftType", "VAB"));
-                    AddOnState(b, trigger);
+                    AddOnState(b, trigger, a);
                     return;
                 }
 
@@ -3450,6 +5712,10 @@ namespace ContractBuilder.Core
                         case TriggerKind.Accepted: cond.AddValue("condition", "CONTRACT_ACCEPTED"); break;
                         case TriggerKind.Success: cond.AddValue("condition", "CONTRACT_SUCCESS"); break;
                         case TriggerKind.Failed: cond.AddValue("condition", "CONTRACT_FAILED"); break;
+                        case TriggerKind.ParamFailed:
+                            cond.AddValue("condition", "PARAMETER_FAILED");
+                            cond.AddValue("parameter", trigger.Param);
+                            break;
                         default:
                             cond.AddValue("condition", "PARAMETER_COMPLETED");
                             cond.AddValue("parameter", trigger.Param);
@@ -3470,7 +5736,34 @@ namespace ContractBuilder.Core
                     HashSet<string> fired;
                     if (!counterTriggers.TryGetValue(a, out fired)) counterTriggers[a] = fired = new HashSet<string>();
                     if (!fired.Add(trigger.Kind + "|" + trigger.Param)) return;
-                    string value = ContractVariables.CounterAssignment(counter, a.GetValue("operation", "Add"), a.GetDouble("amount", 1));
+                    string amount = CfgNode.SanitizeText(a.GetValue("amount") ?? "").Trim();
+                    if (amount.Length == 0) amount = "1";
+                    string value = ContractVariables.CounterAssignment(counter, a.GetValue("operation", "Add"), amount);
+                    if (a.GetValue("when", "WherePlaced") == "ContractOffered")
+                    {
+                        if (trigger.Kind != TriggerKind.Accepted)
+                        {
+                            report.Error(node, "Change Counter: 'When the contract is offered' only works docked to the Start node.");
+                            return;
+                        }
+                        var offered = NewBehaviour("Expression", node.DisplayName);
+                        offered.AddNode("CONTRACT_OFFERED").AddValue(counter, value);
+                        report.Note(node, "The counter changes every time the contract is offered (offers come and go while the player " +
+                                          "isn't looking), not only once.");
+                        return;
+                    }
+                    if (trigger.Kind == TriggerKind.ParamFailed)
+                    {
+                        if (!trigger.FailsContract)
+                        {
+                            report.Error(node, "Change Counter can't happen when an optional objective fails (Contract Configurator " +
+                                               "can't change a counter then); only when the contract fails.");
+                            return;
+                        }
+                        report.Note(node, "The counter changes when the contract fails, for any reason (Contract Configurator can't " +
+                                          "change a counter when one particular objective fails).");
+                        trigger = Trigger.Failed();
+                    }
                     var b = NewBehaviour("Expression", node.DisplayName);
                     CfgNode when;
                     switch (trigger.Kind)
@@ -3509,16 +5802,7 @@ namespace ContractBuilder.Core
                 dialogBehaviour = NewBehaviour("DialogBox", "Messages");
             }
             var box = dialogBehaviour.AddNode("DIALOG_BOX");
-            switch (trigger.Kind)
-            {
-                case TriggerKind.Accepted: box.AddValue("condition", "CONTRACT_ACCEPTED"); break;
-                case TriggerKind.Success: box.AddValue("condition", "CONTRACT_SUCCESS"); break;
-                case TriggerKind.Failed: box.AddValue("condition", "CONTRACT_FAILED"); break;
-                default:
-                    box.AddValue("condition", "PARAMETER_COMPLETED");
-                    box.AddValue("parameter", trigger.Param);
-                    break;
-            }
+            AddDialogCondition(box, trigger);
             box.AddValue("position", "CENTER");
             box.AddValue("width", 0.5);
             string title = CfgNode.SanitizeText(heading);
@@ -3532,6 +5816,170 @@ namespace ContractBuilder.Core
             section.AddValue("text", text);
 
             if (trigger.Kind == TriggerKind.Success && successMessage == null) successMessage = text;
+        }
+
+        private static void AddDialogCondition(CfgNode box, Trigger trigger)
+        {
+            switch (trigger.Kind)
+            {
+                case TriggerKind.Accepted: box.AddValue("condition", "CONTRACT_ACCEPTED"); break;
+                case TriggerKind.Success: box.AddValue("condition", "CONTRACT_SUCCESS"); break;
+                case TriggerKind.Failed: box.AddValue("condition", "CONTRACT_FAILED"); break;
+                case TriggerKind.ParamFailed:
+                    box.AddValue("condition", "PARAMETER_FAILED");
+                    box.AddValue("parameter", trigger.Param);
+                    break;
+                default:
+                    box.AddValue("condition", "PARAMETER_COMPLETED");
+                    box.AddValue("parameter", trigger.Param);
+                    break;
+            }
+        }
+
+        /// <summary>Dialog text with its line breaks kept (as Contract Configurator's &amp;br;).</summary>
+        private static string DialogText(string text)
+        {
+            var lines = (text ?? "").Replace("\\n", "\n").Replace("\r", "").Split('\n');
+            for (int i = 0; i < lines.Length; i++) lines[i] = CfgNode.SanitizeText(lines[i]).TrimEnd();
+            return string.Join("&br;", lines).Trim();
+        }
+
+        private static string DialogColourHex(string colour)
+        {
+            switch (colour)
+            {
+                case "White": return "#FFFFFF";
+                case "Grey": return "#A0A0A0";
+                case "Yellow": return "#FFE84C";
+                case "Orange": return "#FFA500";
+                case "Red": return "#FF4C4C";
+                case "Green": return "#4CD94C";
+                case "KSPGreen": return "#BADA55";
+                case "Blue": return "#5A9BFF";
+                case "Cyan": return "#40E0E0";
+                default: return null;
+            }
+        }
+
+        private static readonly Dictionary<string, string> InstructorPrefabs = new Dictionary<string, string>
+        {
+            { "Gene", "Instructor_Gene" }, { "Wernher", "Instructor_Wernher" }, { "Gus", "Strategy_MechanicGuy" },
+            { "Mortimer", "Strategy_Mortimer" }, { "Walt", "Strategy_PRGuy" }, { "Linus", "Strategy_ScienceGuy" },
+            { "Jeb", "Instructor_Jeb_MaleVeteran" }, { "Bill", "Instructor_Bill_MaleVeteran" },
+            { "Bob", "Instructor_Bob_MaleVeteran" }, { "Val", "Instructor_Val_FemaleVeteran" },
+        };
+
+        private static readonly Dictionary<string, string> InstructorAnimations = new Dictionary<string, string>
+        {
+            { "Idle", "idle" }, { "LookAround", "idle_lookAround" }, { "Sigh", "idle_sigh" }, { "Wonder", "idle_wonder" },
+            { "ThumbsUp", "true_thumbsUp" }, { "NodA", "true_nodA" }, { "NodB", "true_nodB" }, { "SmileA", "true_smileA" },
+            { "SmileB", "true_smileB" }, { "Disappointed", "false_disappointed" }, { "DisagreeA", "false_disagreeA" },
+            { "DisagreeB", "false_disagreeB" }, { "DisagreeC", "false_disagreeC" }, { "Sad", "false_sadA" },
+        };
+
+        /// <summary>The Contract Builder's Dialog Box node: a DIALOG_BOX with a picture section beside the text.</summary>
+        private void AddDialogBox(CfgNode a, MissionNode node, Trigger trigger)
+        {
+            string text = DialogText(a.GetValue("text"));
+            string more = DialogText(a.GetValue("moreText"));
+            string picture = a.GetValue("picture", "None");
+            if (text.Length == 0 && more.Length == 0)
+            {
+                report.Error(node, "Dialog Box: enter the text to show.");
+                return;
+            }
+            double width = a.GetDouble("width", 0.5), height = a.GetDouble("height", 0);
+            if (width < 0.1 || width > 1) { report.Error(node, "Dialog Box: the width must be 0.1 to 1 (a share of the screen)."); return; }
+            if (height < 0 || height > 1) { report.Error(node, "Dialog Box: the height must be 0 (fit the text) or up to 1 (a share of the screen)."); return; }
+
+            CfgNode pictureSection = null;
+            string characterName = CfgNode.SanitizeText(a.GetValue("characterName", "")).Trim();
+            bool showName = a.GetBool("showName", true);
+            switch (picture)
+            {
+                case "Instructor":
+                {
+                    string prefab;
+                    if (!InstructorPrefabs.TryGetValue(a.GetValue("instructor", "Gene"), out prefab)) prefab = "Instructor_Gene";
+                    pictureSection = new CfgNode("INSTRUCTOR");
+                    pictureSection.AddValue("name", prefab);
+                    string anim;
+                    if (InstructorAnimations.TryGetValue(a.GetValue("animation", "None"), out anim)) pictureSection.AddValue("animation", anim);
+                    if (characterName.Length > 0) pictureSection.AddValue("characterName", characterName);
+                    pictureSection.AddValue("showName", showName);
+                    break;
+                }
+                case "NamedKerbal":
+                {
+                    string kerbal = CfgNode.SanitizeText(a.GetValue("kerbalName", "")).Trim();
+                    if (kerbal.Length == 0) { report.Error(node, "Dialog Box: enter the Kerbal's name for the picture."); return; }
+                    pictureSection = new CfgNode("KERBAL");
+                    pictureSection.AddValue("characterName", kerbal);
+                    pictureSection.AddValue("showName", showName);
+                    break;
+                }
+                case "CrewMember":
+                {
+                    int n = (int)Math.Round(a.GetDouble("crewMember", 1));
+                    if (n < 1) { report.Error(node, "Dialog Box: the crew member must be 1 or more (1 = the first)."); return; }
+                    pictureSection = new CfgNode("KERBAL");
+                    pictureSection.AddValue("crewIndex", n - 1);
+                    pictureSection.AddValue("showName", showName);
+                    report.Note(node, "Dialog Box: the crew member's portrait is taken from the vessel in flight when the box shows; " +
+                                      "without one (or with fewer crew) a made-up Kerbal is shown.");
+                    break;
+                }
+                case "RandomKerbal":
+                    pictureSection = new CfgNode("KERBAL");
+                    pictureSection.AddValue("gender", a.GetValue("gender", "Male"));
+                    pictureSection.AddValue("showName", showName);
+                    break;
+                case "Image":
+                {
+                    string url = (a.GetValue("imageUrl") ?? "").Trim().Replace('\\', '/');
+                    if (url.StartsWith("GameData/", StringComparison.OrdinalIgnoreCase)) url = url.Substring(9);
+                    if (url.Length == 0) { report.Error(node, "Dialog Box: enter the image file's path inside GameData."); return; }
+                    pictureSection = new CfgNode("IMAGE");
+                    pictureSection.AddValue("url", url);
+                    if (characterName.Length > 0) pictureSection.AddValue("characterName", characterName);
+                    break;
+                }
+            }
+
+            if (dialogBehaviour == null) dialogBehaviour = NewBehaviour("DialogBox", "Messages");
+            var box = dialogBehaviour.AddNode("DIALOG_BOX");
+            AddDialogCondition(box, trigger);
+            box.AddValue("position", a.GetValue("position", "Center").ToUpperInvariant());
+            box.AddValue("width", width);
+            if (height > 0) box.AddValue("height", height);
+            string title = CfgNode.SanitizeText(a.GetValue("boxTitle", "")).Trim();
+            if (title.Length > 0) box.AddValue("title", title);
+            string titleColour = DialogColourHex(a.GetValue("titleColour", "Default"));
+            if (titleColour != null) box.AddValue("titleColor", titleColour);
+            if (pictureSection != null)
+            {
+                string nameColour = DialogColourHex(a.GetValue("titleColour", "Default"));
+                if (nameColour != null && pictureSection.Name != "IMAGE") pictureSection.AddValue("textColor", nameColour);
+                box.AddNode(pictureSection);
+            }
+            string textColour = DialogColourHex(a.GetValue("textColour", "Default"));
+            int fontSize = (int)Math.Round(a.GetDouble("fontSize", 20));
+            if (fontSize < 8 || fontSize > 60) { report.Error(node, "Dialog Box: the font size must be 8 to 60."); return; }
+            if (text.Length > 0) AddDialogText(box, text, textColour, fontSize);
+            if (more.Length > 0)
+            {
+                if (text.Length > 0 || pictureSection != null) box.AddNode(new CfgNode("BREAK"));
+                AddDialogText(box, more, textColour, fontSize);
+            }
+            if (trigger.Kind == TriggerKind.Success && successMessage == null) successMessage = text.Length > 0 ? text : more;
+        }
+
+        private static void AddDialogText(CfgNode box, string text, string colour, int fontSize)
+        {
+            var section = box.AddNode("TEXT");
+            section.AddValue("text", text);
+            if (colour != null) section.AddValue("textColor", colour);
+            if (fontSize != 20) section.AddValue("fontSize", fontSize);
         }
 
         private void ApplyFunds(CfgNode a, MissionNode node, Trigger trigger)
@@ -3570,6 +6018,16 @@ namespace ContractBuilder.Core
                     if (signed > 0) report.Warn(node, "Adding funds when the mission fails can't be exported and was left out.");
                     else extraFailureFunds += -signed;
                     break;
+                case TriggerKind.ParamFailed:
+                    if (signed > 0) report.Warn(node, "Adding funds when something fails can't be exported and was left out.");
+                    else
+                    {
+                        // The failing objective's own penalty, so it only applies to this failure.
+                        double penalty;
+                        paramFailureFunds.TryGetValue(trigger.Param, out penalty);
+                        paramFailureFunds[trigger.Param] = penalty + -signed;
+                    }
+                    break;
                 default:
                     double current;
                     paramFunds.TryGetValue(trigger.Param, out current);
@@ -3582,18 +6040,34 @@ namespace ContractBuilder.Core
         {
             var vs = a.GetNode("VESSELSITUATION");
             if (vs == null) return;
-            if (vs.GetBool("playerCreated"))
+            var so = SpawnOptionsFor(node);
+            var soNode = SpawnOptionsNode(node);
+            string singlePart = so != null ? (so.GetValue("singlePart") ?? "").Trim() : "";
+            string modCraft = so != null && singlePart.Length == 0 ? (so.GetValue("craftFile") ?? "").Trim().Replace('\\', '/') : "";
+            if (modCraft.StartsWith("GameData/", StringComparison.OrdinalIgnoreCase)) modCraft = modCraft.Substring(9);
+            // With no craft picked the editor treats the vessel as player-built; "Just this part" (or another mod's
+            // craft file) still spawns it.
+            if (vs.GetBool("playerCreated") && singlePart.Length == 0 && modCraft.Length == 0)
             {
                 // The player builds/launches this vessel themselves - nothing to spawn.
+                if (so != null)
+                {
+                    report.Warn(soNode, "Spawn Options: '" + node.DisplayName + "' is set to Player Built (the player builds it), " +
+                                        "so nothing is spawned and these options aren't used. Choose Creator Built and pick a craft, or set 'Just this part'.");
+                }
                 return;
             }
-            if (trigger.Kind == TriggerKind.Success || trigger.Kind == TriggerKind.Failed)
+            if (trigger.Kind == TriggerKind.Success || trigger.Kind == TriggerKind.Failed ||
+                (trigger.Kind == TriggerKind.ParamFailed && trigger.FailsContract))
             {
                 report.Warn(node, "Spawning a vessel when the mission ends has no effect in a contract and was left out.");
                 return;
             }
 
-            string ship = CfgNode.SanitizeText(vs.GetValue("ship", "Vessel"));
+            string ship = CfgNode.SanitizeText(MissionVessel.ShipName(vs));
+            string newName = so != null ? CfgNode.SanitizeText(so.GetValue("vesselName") ?? "").Trim() : "";
+            if (newName.Length > 0) ship = newName;
+            else if (ship == "Unnamed Vessel") report.Warn(soNode, "'" + node.DisplayName + "' spawns a vessel called 'Unnamed Vessel'; give it a name (Spawn Options: Vessel name).");
             string craft = vs.GetValue("craftFile", "");
             var loc = vs.GetNode("LOCATION");
             string sit = loc != null ? loc.GetValue("sit", "") : "";
@@ -3606,30 +6080,59 @@ namespace ContractBuilder.Core
                 return;
             }
 
-            string source = FindCraft(craft, facility);
-            if (source == null)
+            if (so != null && (so.GetValue("kerbalVariable") ?? "").Trim().Length > 0)
             {
-                report.Error(node, "Craft file '" + craft + "' for '" + ship + "' wasn't found in the mission's Ships folder.");
-                return;
+                report.Warn(soNode, "Spawn Options: 'Kerbal from a variable' is only for Spawn Kerbal, so it's ignored for '" + node.DisplayName + "'.");
+            }
+            string relative = null;
+            if (singlePart.Length == 0 && modCraft.Length == 0)
+            {
+                string source = FindCraft(craft, facility);
+                if (source == null)
+                {
+                    report.Error(node, "Craft file '" + craft + "' for '" + ship + "' wasn't found in the mission's Ships folder.");
+                    return;
+                }
+
+                relative = "Ships/" + Path.GetFileName(source);
+                bool already = false;
+                foreach (var cc in result.Crafts) if (cc.RelativeDestination == relative) already = true;
+                if (!already) result.Crafts.Add(new CraftCopy { SourcePath = source, RelativeDestination = relative });
             }
 
-            string relative = "Ships/" + Path.GetFileName(source);
-            bool already = false;
-            foreach (var cc in result.Crafts) if (cc.RelativeDestination == relative) already = true;
-            if (!already) result.Crafts.Add(new CraftCopy { SourcePath = source, RelativeDestination = relative });
-
             var b = NewBehaviour("SpawnVessel", "Spawn " + ship);
-            if (trigger.Kind == TriggerKind.ParamCompleted)
+            if (trigger.Kind == TriggerKind.ParamCompleted || trigger.Kind == TriggerKind.ParamFailed)
             {
                 var cond = b.AddNode("CONDITION");
-                cond.AddValue("condition", "PARAMETER_COMPLETED");
+                cond.AddValue("condition", trigger.Kind == TriggerKind.ParamFailed ? "PARAMETER_FAILED" : "PARAMETER_COMPLETED");
                 cond.AddValue("parameter", trigger.Param);
             }
 
             var v = b.AddNode("VESSEL");
             v.AddValue("name", ship);
-            v.AddValue("craftURL", options.GameDataFolder.TrimEnd('/') + "/" + result.FolderName + "/" + relative);
-            v.AddValue("owned", true);
+            if (relative != null) v.AddValue("craftURL", options.GameDataFolder.TrimEnd('/') + "/" + result.FolderName + "/" + relative);
+            else if (modCraft.Length > 0)
+            {
+                v.AddValue("craftURL", modCraft);
+                report.Note(soNode, "'" + ship + "' is spawned from " + modCraft + ", another mod's craft file: it isn't copied into the contract, " +
+                                    "so the contract needs that mod installed.");
+            }
+            else v.AddValue("craftPart", singlePart);
+            bool owned = so == null || so.GetValue("owner", "Player") != "NotPlayer";
+            v.AddValue("owned", owned);
+            if (so != null)
+            {
+                string type = so.GetValue("vesselType", "Default");
+                if (type != "Default") v.AddValue("vesselType", type);
+                string flag = (so.GetValue("flag") ?? "").Trim().Replace('\\', '/');
+                if (flag.StartsWith("GameData/", StringComparison.OrdinalIgnoreCase)) flag = flag.Substring(9);
+                if (flag.Length > 0) v.AddValue("flagURL", flag);
+                foreach (var key in new[] { "heading", "pitch", "roll" })
+                {
+                    double angle = so.GetDouble(key, 0);
+                    if (angle != 0) v.AddValue(key, angle);
+                }
+            }
 
             if (sit == "ORBITING")
             {
@@ -3662,11 +6165,23 @@ namespace ContractBuilder.Core
                 v.AddValue("lat", gp.GetDouble("lat"));
                 v.AddValue("lon", gp.GetDouble("lon"));
                 AddLocationRef(node, v, "lat", "lon");
+                if (so != null)
+                {
+                    if (!ApplySpawnPlace(so, v, node, true)) return;
+                    double height = so.GetDouble("height", 0);
+                    if (height < 0) { report.Error(soNode, "Spawn Options: the height above the ground can't be negative."); return; }
+                    if (height > 0) v.AddValue("height", height);
+                }
             }
             else
             {
                 report.Error(node, "Spawn situation '" + sit + "' for '" + ship + "' isn't supported yet.");
                 return;
+            }
+            if (so != null && sit == "ORBITING")
+            {
+                if (!ApplySpawnPlace(so, v, node, false)) return;
+                if (so.GetDouble("height", 0) != 0) report.Warn(soNode, "Spawn Options: the height above the ground is only for landed vessels, so it's ignored.");
             }
 
             foreach (var pc in vs.GetNodes("PARTCREW"))
@@ -3678,6 +6193,79 @@ namespace ContractBuilder.Core
                     cn.AddValue("name", crew);
                     cn.AddValue("addToRoster", true);
                 }
+            }
+            if (so != null)
+            {
+                int extra = (int)Math.Round(so.GetDouble("randomCrew", 0));
+                if (extra < 0 || extra > 20) { report.Error(soNode, "Spawn Options: extra crew must be 0 to 20."); return; }
+                if (extra > 0)
+                {
+                    // No name: Contract Configurator makes up unowned Kerbals (like stock rescues).
+                    var cn = v.AddNode("CREW");
+                    cn.AddValue("count", extra);
+                    report.Note(soNode, "'" + ship + "' gets " + extra + " made-up crew. Contract Configurator puts them in the first free seats; " +
+                                        "the craft needs room for them.");
+                }
+                ApplySpawnCcValues(so, v, b, soNode);
+            }
+        }
+
+        /// <summary>Behaviour settings Spawn Options' Contract Configurator values set on the SpawnVessel behaviour, not its VESSEL.</summary>
+        private static readonly HashSet<string> SpawnBehaviourKeys = new HashSet<string>(StringComparer.Ordinal) { "deferVesselCreation" };
+
+        /// <summary>
+        /// Spawn Options' Contract Configurator values: "key = value" lines set on the spawn's VESSEL or KERBAL (the
+        /// first line for a key replaces what the nodes set, more lines add to it, an empty value removes it).
+        /// ORBIT replaces the orbit block too.
+        /// </summary>
+        private void ApplySpawnCcValues(CfgNode so, CfgNode target, CfgNode behaviour, MissionNode optionsNode)
+        {
+            var cfg = so.GetNode(ContractNodes.CcValuesNode);
+            if (cfg == null)
+            {
+                if (so.HasValue(ContractNodes.CcValuesText))
+                    report.Error(optionsNode, "Spawn Options: the Contract Configurator values have a { or } without its partner; write one key = value per line.");
+                return;
+            }
+            if (cfg.Nodes.Count > 0) report.Error(optionsNode, "Spawn Options: the Contract Configurator values can only be key = value lines, not blocks.");
+            var replaced = new HashSet<string>();
+            foreach (var kv in cfg.Values)
+            {
+                string key = kv.Key.Trim();
+                if (!System.Text.RegularExpressions.Regex.IsMatch(key, "^(ORBIT\\.)?[A-Za-z][A-Za-z0-9_]*$"))
+                {
+                    report.Error(optionsNode, "Spawn Options: '" + kv.Key + "' isn't a valid key for the Contract Configurator values " +
+                                              "(letters, digits and _, or ORBIT.key for a value in the orbit block).");
+                    continue;
+                }
+                if (key.StartsWith("ORBIT.", StringComparison.Ordinal))
+                {
+                    // One value of the orbit block (e.g. ORBIT.SMA = @/relay.Orbit().SemiMajorAxis())
+                    string orbitKey = key.Substring(6);
+                    var orbitBlock = target.GetNode("ORBIT");
+                    if (orbitBlock == null)
+                    {
+                        target.RemoveValue("ORBIT");
+                        orbitBlock = target.AddNode("ORBIT");
+                    }
+                    string orbitValue = CfgNode.SanitizeText(kv.Value ?? "").Trim();
+                    if (replaced.Add(key)) orbitBlock.RemoveValue(orbitKey);
+                    if (orbitValue.Length > 0) orbitBlock.AddValue(orbitKey, orbitValue);
+                    continue;
+                }
+                if (key == "name" || key == "type")
+                {
+                    report.Error(optionsNode, "Spawn Options: use 'Vessel name' (or the spawn node) for the " + key + ", not the Contract Configurator values.");
+                    continue;
+                }
+                string value = CfgNode.SanitizeText(kv.Value ?? "").Trim();
+                var on = behaviour != null && SpawnBehaviourKeys.Contains(key) ? behaviour : target;
+                if (replaced.Add(key))
+                {
+                    on.RemoveValue(key);
+                    if (key == "ORBIT") on.Nodes.RemoveAll(n => n.Name == "ORBIT");
+                }
+                if (value.Length > 0) on.AddValue(key, value);
             }
         }
 
@@ -3695,9 +6283,45 @@ namespace ContractBuilder.Core
                 return;
             }
 
+            var so = SpawnOptionsFor(node);
+            if (so != null)
+            {
+                var soNode = SpawnOptionsNode(node);
+                bool vesselOnly = so.GetValue("owner", "Player") != "Player" || so.GetValue("vesselType", "Default") != "Default" ||
+                                  (so.GetValue("singlePart") ?? "").Trim().Length > 0 || (so.GetValue("flag") ?? "").Trim().Length > 0 ||
+                                  so.GetDouble("randomCrew", 0) != 0 || so.GetDouble("height", 0) != 0 ||
+                                  so.GetDouble("pitch", 0) != 0 || so.GetDouble("roll", 0) != 0;
+                if (vesselOnly)
+                {
+                    report.Warn(soNode, "Spawn Options: '" + node.DisplayName + "' spawns a Kerbal, so the vessel-only settings " +
+                                        "(owner, type, part, flag, crew, height, pitch, roll) are ignored. Use Spawn Kerbal's Stranded option " +
+                                        "for a Kerbal the player doesn't control.");
+                }
+            }
+
+            string kerbalVariable = so != null ? (so.GetValue("kerbalVariable") ?? "").Trim() : "";
+            if (kerbalVariable.Length > 0)
+            {
+                string varName = ContractVariables.ReferenceName(kerbalVariable);
+                ContractVariables.Variable kv;
+                if (varName == null || !variables.TryGetValue(varName, out kv) || kv.Kind != "Kerbal")
+                {
+                    report.Error(SpawnOptionsNode(node), "Spawn Options: 'Kerbal from a variable' must be a Kerbal variable.");
+                    return;
+                }
+            }
+
             if (spawnKerbalBehaviour == null) spawnKerbalBehaviour = NewBehaviour("SpawnKerbal", "Spawn Kerbals");
             var k = spawnKerbalBehaviour.AddNode("KERBAL");
-            k.AddValue("name", kerbal);
+            if (kerbalVariable.Length > 0)
+            {
+                // The variable's made-up Kerbal spawns instead; everything that names the picked Kerbal uses it too
+                k.AddValue("kerbal", kerbalVariable);
+                kerbalStandIns[CfgNode.SanitizeText(kerbal)] = kerbalVariable;
+                report.Note(node, "'" + kerbal + "' stands in for the Kerbal variable " + kerbalVariable + ": the contract spawns a new " +
+                                  "made-up Kerbal each time, and objectives and texts naming '" + kerbal + "' use the variable.");
+            }
+            else k.AddValue("name", kerbal);
             if (a.GetBool("isStranded", false))
             {
                 // A stranded Kerbal (like stock rescue contracts): not under the player's control until picked up,
@@ -3722,6 +6346,12 @@ namespace ContractBuilder.Core
                 k.AddValue("lat", ld.GetDouble("lat"));
                 k.AddValue("lon", ld.GetDouble("lon"));
                 AddLocationRef(node, k, "lat", "lon");
+                if (so != null)
+                {
+                    if (!ApplySpawnPlace(so, k, node, true)) return;
+                    double heading = so.GetDouble("heading", 0);
+                    if (heading != 0) k.AddValue("heading", heading);
+                }
             }
             else if (choice == "orbit")
             {
@@ -3735,14 +6365,17 @@ namespace ContractBuilder.Core
                 k.AddValue("targetBody", body);
                 var o = CopyOrbit(od);
                 k.AddNode(o);
+                if (so != null && !ApplySpawnPlace(so, k, node, false)) return;
             }
             else
             {
                 report.Error(node, "Spawn Kerbal location '" + choice + "' isn't supported yet.");
                 return;
             }
-            report.Note(node, "'" + kerbal + "' will be created as a new Kerbal. If a Kerbal with that name already " +
-                              "exists in the save, Contract Configurator may refuse to spawn them.");
+            if (so != null) ApplySpawnCcValues(so, k, null, SpawnOptionsNode(node));
+            if (kerbalVariable.Length == 0)
+                report.Note(node, "'" + kerbal + "' will be created as a new Kerbal. If a Kerbal with that name already " +
+                                  "exists in the save, Contract Configurator may refuse to spawn them.");
         }
 
         private string FindCraft(string craftFile, string facility)
@@ -3772,6 +6405,22 @@ namespace ContractBuilder.Core
         // ------------------------------------------------------------------
         // Helpers
         // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Extra text for an error about a vessel picker: a Spawn Vessel with no craft picked counts as a vessel the
+        /// player builds, which is easy to miss.
+        /// </summary>
+        private string PlayerBuiltHint(string id)
+        {
+            string original;
+            int guard = 0;
+            while (!string.IsNullOrEmpty(id) && mission.MappedVesselIds.TryGetValue(id, out original) && original != id && guard++ < 16) id = original;
+            MissionVessel v;
+            if (string.IsNullOrEmpty(id) || !mission.Vessels.TryGetValue(id, out v)) return "";
+            if (!v.PlayerCreated && id != mission.StartVesselId) return "";
+            return " '" + CfgNode.SanitizeText(v.Name) + "' is set to Player Built on its Spawn Vessel node, so the player builds it and " +
+                   "nothing is spawned. Choose Creator Built and pick a craft, or set 'Just this part' on a Spawn Options node for it.";
+        }
 
         private VesselRef ResolveVessel(string id, MissionNode node)
         {
@@ -3843,21 +6492,25 @@ namespace ContractBuilder.Core
                 else
                 {
                     param.AddValue("vessel", b.Name);
+                    NoteOtherSide(b, node);
                 }
                 return true;
             }
             m.Vessel = new VesselRef { Kind = VesselKind.None };
             param.AddValue("vessel", a.Name);
             param.AddValue("vessel", b.Name);
+            NoteOtherSide(a, node);
+            NoteOtherSide(b, node);
             return true;
         }
 
         /// <summary>Adds "vessel = X" for parameters that take a list of vessels.</summary>
-        private bool AddVesselReference(CfgNode param, VesselRef vessel, MissionNode node)
+        private bool AddVesselReference(CfgNode param, VesselRef vessel, MissionNode node, bool mustBeIdentified = true)
         {
             if (vessel.Kind == VesselKind.Named || vessel.Kind == VesselKind.Contract)
             {
                 param.AddValue("vessel", vessel.Name);
+                if (mustBeIdentified) NoteOtherSide(vessel, node);
                 return true;
             }
             if (vessel.Kind == VesselKind.Player)
@@ -3931,6 +6584,228 @@ namespace ContractBuilder.Core
             }
         }
 
+        /// <summary>
+        /// On airless bodies the "flying" science bands don't exist; the equivalent altitude bands are the "in space"
+        /// ones, so FlyingLow/FlyingHigh become InSpaceLow/InSpaceHigh (with a note).
+        /// </summary>
+        private string ScienceSituationFor(string situation, string body, MissionNode node)
+        {
+            if (string.IsNullOrEmpty(situation) || string.IsNullOrEmpty(body) || !options.Bodies.Exists(body) ||
+                options.Bodies.HasAtmosphere(body)) return situation;
+            string replacement = situation == "FlyingHigh" ? "InSpaceHigh" : situation == "FlyingLow" ? "InSpaceLow" : null;
+            if (replacement == null) return situation;
+            report.Note(node, body + " has no atmosphere, so the science situation '" + situation + "' was changed to '" + replacement + "'.");
+            return replacement;
+        }
+
+        /// <summary>Collect Science: Contract Configurator's CollectScience with only what is set.</summary>
+        private MappedTest MapCollectScience(CfgNode t, MissionNode node, MappedTest m)
+        {
+            var cs = NewParameter("CollectScience", node.DisplayName);
+            string experiment = (t.GetValue("experiment") ?? "").Trim();
+            if (experiment.Length > 0) cs.AddValue("experiment", experiment);
+
+            string body = (t.GetValue("body") ?? "").Trim();
+            if (body == "Any") body = "";
+            if (body.Length > 0)
+            {
+                if (!CheckBody(body, node)) return null;
+                cs.AddValue("targetBody", body);
+            }
+
+            string biome = (t.GetValue("biome") ?? "").Trim();
+            if (biome == "Any") biome = "";
+            if (biome.Length > 0)
+            {
+                bool biomeVariable = biome.StartsWith("@/");
+                if (biomeVariable)
+                {
+                    ContractVariables.Variable var;
+                    string name = ContractVariables.ReferenceName(biome);
+                    if (name == null || !variables.TryGetValue(name, out var) || var.Kind != "Biome")
+                    {
+                        report.Error(node, "Collect Science: there's no biome variable called '" + (name ?? biome) + "'.");
+                        return null;
+                    }
+                }
+                else if (body.Length == 0)
+                {
+                    report.Error(node, "Collect Science: pick the celestial body the biome '" + biome + "' is on.");
+                    return null;
+                }
+                else if (body.StartsWith("@/"))
+                {
+                    report.Error(node, "Collect Science: a fixed biome can't be used with a body variable (the biome may not exist on " +
+                                       "the body picked); use a biome variable instead.");
+                    return null;
+                }
+                cs.AddValue("biome", biome);
+            }
+
+            string situation = t.GetValue("situation", "Any");
+            if (situation == "Any") situation = null;
+            if (situation != null)
+            {
+                string fixedBody = body.StartsWith("@/") ? null : body;
+                situation = ScienceSituationFor(situation, fixedBody, node);
+                if (!CheckSituationPossible(situation, fixedBody, node)) return null;
+                cs.AddValue("situation", situation);
+            }
+
+            string where = t.GetValue("location", "Any");
+            if (where == "Surface" || where == "Space")
+            {
+                if (situation != null && !(where == "Surface" ? situation.StartsWith("Srf") : situation.StartsWith("InSpace")))
+                {
+                    report.Error(node, "Collect Science: the situation " + situation + " isn't " +
+                                       (where == "Surface" ? "on the surface" : "in space (flying in the atmosphere doesn't count)") +
+                                       ", so it could never be completed. Set Collected to Any, or change the situation.");
+                    return null;
+                }
+                cs.AddValue("location", where);
+            }
+
+            string data = t.GetValue("data", "CollectOnly");
+            if (data == "Recover" || data == "Transmit" || data == "RecoverOrTransmit" || data == "Ideal") cs.AddValue("recoveryMethod", data);
+
+            m.Params.Add(cs);
+            m.Vessel = new VesselRef { Kind = VesselKind.None };
+            return m;
+        }
+
+        /// <summary>Kerbal names typed into a text field, separated by commas.</summary>
+        private static List<string> KerbalNames(string text)
+        {
+            var list = new List<string>();
+            foreach (var part in (text ?? "").Split(','))
+            {
+                string name = CfgNode.SanitizeText(part).Trim();
+                if (name.Length > 0 && !list.Contains(name)) list.Add(name);
+            }
+            return list;
+        }
+
+        /// <summary>Flight Conditions: a ReachState with every condition optional (blank = no limit).</summary>
+        private MappedTest MapFlightConditions(CfgNode t, MissionNode node, MappedTest m)
+        {
+            if (!TakeVessel(t, node, m)) return null;
+            var rs = NewParameter("ReachState", node.DisplayName);
+            int set = 0;
+
+            string body = (t.GetValue("body") ?? "").Trim();
+            if (body == "Any" || body == "None") body = "";
+            if (body.Length > 0)
+            {
+                if (!CheckBody(body, node)) return null;
+                rs.AddValue("targetBody", body);
+                set++;
+            }
+
+            string situation = null;
+            switch (t.GetValue("situation", "Any"))
+            {
+                case "Landed": situation = "LANDED"; break;
+                case "Splashed": situation = "SPLASHED"; break;
+                case "LandedOrSplashed": situation = "LANDED"; break;
+                case "PreLaunch": situation = "PRELAUNCH"; break;
+                case "Flying": situation = "FLYING"; break;
+                case "SubOrbital": situation = "SUB_ORBITAL"; break;
+                case "Orbiting": situation = "ORBITING"; break;
+                case "Escaping": situation = "ESCAPING"; break;
+            }
+            if (situation != null)
+            {
+                if (!CheckSituationPossible(situation, body, node)) return null;
+                rs.AddValue("situation", situation);
+                if (t.GetValue("situation") == "LandedOrSplashed") rs.AddValue("situation", "SPLASHED");
+                set++;
+            }
+
+            bool terrain = t.GetValue("altitudeFrom", "SeaLevel") == "Terrain";
+            bool ok = AddOptionalRange(rs, t, "minAltitude", "maxAltitude",
+                          terrain ? "minTerrainAltitude" : "minAltitude", terrain ? "maxTerrainAltitude" : "maxAltitude",
+                          terrain ? "altitude above the terrain" : "altitude", !terrain, node, ref set)
+                   && AddOptionalRange(rs, t, "minSpeed", "maxSpeed", "minSpeed", "maxSpeed", "speed", false, node, ref set)
+                   && AddOptionalRange(rs, t, "minRateOfClimb", "maxRateOfClimb", "minRateOfClimb", "maxRateOfClimb", "rate of climb", true, node, ref set)
+                   && AddOptionalRange(rs, t, "minAcceleration", "maxAcceleration", "minAcceleration", "maxAcceleration", "acceleration", false, node, ref set);
+            if (!ok) return null;
+            bool vacuum = t.GetValue("deltaVMode", "Actual") == "Vacuum";
+            if (!AddOptionalRange(rs, t, "minDeltaV", "maxDeltaV",
+                    vacuum ? "minDeltaVeeVacuum" : "minDeltaVeeActual", vacuum ? "maxDeltaVeeVacuum" : "maxDeltaVeeActual",
+                    "delta-v", false, node, ref set)) return null;
+            if (rs.HasValue("minSpeed") || rs.HasValue("maxSpeed"))
+            {
+                // Automatic: no speedMode, so Contract Configurator uses surface speed while landed, splashed or flying, orbital otherwise
+                string speedMode = t.GetValue("speedMode", "Surface");
+                if (speedMode != "Automatic") rs.AddValue("speedMode", speedMode == "Orbit" ? "ORBIT" : "SURFACE");
+            }
+
+            if (set == 0)
+            {
+                report.Error(node, "Flight Conditions: set at least one condition (a body, a situation or a limit).");
+                return null;
+            }
+            if (t.GetBool("failWhenUnmet", false))
+            {
+                if (!IsFreeObjective(node))
+                {
+                    report.Error(node, "Flight Conditions: 'Fail the contract if not met' is a rule for the whole contract, so it only works " +
+                                       "on a Flight Conditions node with no arrows. (Contract Configurator checks it from the moment the " +
+                                       "contract is accepted, so as a later step it would fail straight away.) To fail the contract when " +
+                                       "something happens, connect that objective to a Fail End node instead.");
+                    return null;
+                }
+                rs.AddValue("failWhenUnmet", true);
+                // Keep checking after it's first met, or it would stop watching.
+                rs.AddValue("disableOnStateChange", false);
+                report.Note(node, "A rule for the whole contract: the contract fails as soon as these conditions aren't met " +
+                                  "(they must already be met when the contract is accepted).");
+            }
+            m.Params.Add(rs);
+            return m;
+        }
+
+        /// <summary>
+        /// Adds an optional min/max pair from text fields (blank = no limit). Errors on text that isn't a number,
+        /// on negative values where they aren't allowed, and on a minimum above the maximum.
+        /// </summary>
+        private bool AddOptionalRange(CfgNode p, CfgNode t, string minField, string maxField, string minKey, string maxKey,
+            string label, bool allowNegative, MissionNode node, ref int set)
+        {
+            double? min, max;
+            if (!ParseOptional(t.GetValue(minField), "minimum " + label, node, out min) ||
+                !ParseOptional(t.GetValue(maxField), "maximum " + label, node, out max)) return false;
+            if (!allowNegative && ((min.HasValue && min.Value < 0) || (max.HasValue && max.Value < 0)))
+            {
+                report.Error(node, "The " + label + " limits can't be negative.");
+                return false;
+            }
+            if (min.HasValue && max.HasValue && min.Value > max.Value)
+            {
+                report.Error(node, "The minimum " + label + " is higher than the maximum.");
+                return false;
+            }
+            if (min.HasValue) { p.AddValue(minKey, CfgNode.FormatNumber(min.Value)); set++; }
+            if (max.HasValue) { p.AddValue(maxKey, CfgNode.FormatNumber(max.Value)); set++; }
+            return true;
+        }
+
+        /// <summary>A number typed into a text field: blank = not set.</summary>
+        private bool ParseOptional(string text, string label, MissionNode node, out double? value)
+        {
+            value = null;
+            text = (text ?? "").Trim();
+            if (text.Length == 0) return true;
+            double v;
+            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out v) || double.IsNaN(v) || double.IsInfinity(v))
+            {
+                report.Error(node, "The " + label + " '" + text + "' isn't a number (use digits, a minus sign and a dot, e.g. -2.5).");
+                return false;
+            }
+            value = v;
+            return true;
+        }
+
         private bool AddMinMax(CfgNode p, string minKey, string maxKey, string op, double value, MissionNode node)
         {
             switch (op)
@@ -3970,6 +6845,26 @@ namespace ContractBuilder.Core
                                    ", which has no ocean, so it could never be completed.");
                 return false;
             }
+            return true;
+        }
+
+        /// <summary>
+        /// A setting that's a number (checked against <paramref name="min"/> and <paramref name="max"/>) or a Contract
+        /// Configurator expression (exported as typed). Empty is <paramref name="fallback"/>.
+        /// </summary>
+        private bool NumberOrExpression(CfgNode t, string key, string fallback, double min, double max, MissionNode node, string what, out string value)
+        {
+            value = CfgNode.SanitizeText(t.GetValue(key, ""));
+            if (value.Length == 0) value = fallback;
+            double d;
+            if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) return true;
+            if (d < min || d > max)
+            {
+                report.Error(node, (node.DisplayName ?? "This node") + ": " + what + " must be " +
+                                   (max == double.MaxValue ? "0 or more." : "between " + min.ToString(CultureInfo.InvariantCulture) + " and " + max.ToString(CultureInfo.InvariantCulture) + "."));
+                return false;
+            }
+            value = d.ToString("R", CultureInfo.InvariantCulture);
             return true;
         }
 
@@ -4028,6 +6923,69 @@ namespace ContractBuilder.Core
             return p;
         }
 
+        /// <summary>
+        /// Puts the passengers' SpawnPassengers first among the behaviours (so no other spawned Kerbals come before them
+        /// in Contract Configurator's list), then points each HasPassengers, and each Recover Passengers' RecoverKerbal, at
+        /// its passengers: by position for a number of passengers, or by the variable for a variable's Kerbals.
+        /// </summary>
+        private void ResolvePassengers()
+        {
+            if (passengerSpawns.Count == 0 && passengerRecoveries.Count == 0) return;
+            // A number first, then the one with an expression (its count isn't known, so nothing can follow it), then
+            // the variables' Kerbals (found by name, so their position doesn't matter)
+            var ordered = new List<PassengerSpawn>();
+            ordered.AddRange(passengerSpawns.FindAll(x => x.Variable == null && x.Fixed));
+            var expressions = passengerSpawns.FindAll(x => x.Variable == null && !x.Fixed);
+            if (expressions.Count > 1)
+            {
+                foreach (var x in expressions.GetRange(1, expressions.Count - 1))
+                    report.Error(x.Node, "Carry Passengers: only one Carry Passengers node can have an expression as its number of passengers " +
+                                         "(Contract Configurator finds passengers by their position, which an expression leaves unknown). Use a whole number here.");
+            }
+            ordered.AddRange(expressions);
+            ordered.AddRange(passengerSpawns.FindAll(x => x.Variable != null));
+
+            foreach (var x in ordered) behaviours.Remove(x.Behaviour);
+            behaviours.InsertRange(0, ordered.ConvertAll(x => x.Behaviour));
+
+            int offset = 0;
+            foreach (var x in ordered)
+            {
+                x.Index = offset;
+                PointAtPassengers(x.Param, x);
+                int n;
+                if (x.Variable == null && int.TryParse(x.Count, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) offset += n;
+            }
+
+            foreach (var r in passengerRecoveries)
+            {
+                var target = string.IsNullOrEmpty(r.NodeId) || r.NodeId == Guid.Empty.ToString() ? null : mission.Get(r.NodeId);
+                var spawn = target == null ? null : passengerSpawns.Find(x => x.Node.Id == target.Id);
+                if (spawn == null)
+                {
+                    report.Error(r.Owner, target == null
+                        ? "Recover Passengers: pick the Carry Passengers node whose passengers must be recovered."
+                        : "Recover Passengers: '" + target.DisplayName + "' isn't a Carry Passengers node in the contract.");
+                    continue;
+                }
+                PointAtPassengers(r.Param, spawn);
+            }
+        }
+
+        private static void PointAtPassengers(CfgNode param, PassengerSpawn spawn)
+        {
+            // A Repeat for Each named kerbal (or index, count) picks them itself, one per copy
+            foreach (var it in param.GetNodes("ITERATOR"))
+                if (it.HasValue("kerbal") || it.HasValue("index") || it.HasValue("count")) return;
+            if (spawn.Variable != null)
+            {
+                param.AddValue("kerbal", spawn.Variable);
+                return;
+            }
+            param.AddValue("index", spawn.Index);
+            param.AddValue("count", spawn.Count);
+        }
+
         private CfgNode NewBehaviour(string type, string hint)
         {
             var b = new CfgNode("BEHAVIOUR");
@@ -4074,6 +7032,26 @@ namespace ContractBuilder.Core
         // Final assembly
         // ------------------------------------------------------------------
 
+        /// <summary>
+        /// Contract Configurator reads the contract's targetBody before its DATA, so "@/variable" is only filled in
+        /// later; anything that needs the body straight away (e.g. a Spawn Kerbal at a place on it) then fails to load.
+        /// A Body variable that's always the same body (a fixed name, HomeWorld() or Sun()) is written out directly
+        /// instead.
+        /// </summary>
+        private static readonly System.Text.RegularExpressions.Regex FixedBody =
+            new System.Text.RegularExpressions.Regex(@"^(?:[A-Za-z][A-Za-z0-9_' -]*|HomeWorld\(\)|Sun\(\))$");
+
+        private string FixedTargetBody(string target)
+        {
+            string name = ContractVariables.ReferenceName(target);
+            ContractVariables.Variable v;
+            if (name == null || !variables.TryGetValue(name, out v) || v.Kind != "Body" || v.Group || v.Expands || v.Data == null) return target;
+            string value = (v.Data.GetValue(name) ?? "").Trim();
+            // Only a body that's always the same: a name, HomeWorld() or Sun(). Anything else (e.g. a list's
+            // SelectUnique()) picks a body each time, and is only worked out in DATA.
+            return FixedBody.IsMatch(value) ? value : target;
+        }
+
         private CfgNode BuildContractType(List<CfgNode> mainItems, List<CfgNode> parallelItems)
         {
             var ct = new CfgNode("CONTRACT_TYPE");
@@ -4085,6 +7063,16 @@ namespace ContractBuilder.Core
             string briefing = CfgNode.SanitizeText(mission.Briefing);
             if (!string.IsNullOrEmpty(options.Description)) briefing = options.Description;
             if (!string.IsNullOrEmpty(briefing)) ct.AddValue("description", briefing);
+            else
+            {
+                // No description: Contract Configurator generates a short story from the agency, topic and subject.
+                if (!string.IsNullOrEmpty(options.Topic)) ct.AddValue("topic", options.Topic);
+                if (!string.IsNullOrEmpty(options.Subject)) ct.AddValue("subject", options.Subject);
+            }
+            if (!string.IsNullOrEmpty(briefing) && (!string.IsNullOrEmpty(options.Topic) || !string.IsNullOrEmpty(options.Subject)))
+            {
+                report.Note(null, "Contract Settings: the generated story theme and topic are only used when there's no description, so they were left out.");
+            }
             AddGenericText(ct, "genericTitle", "title", ct.GetValue("title"), options.GenericTitle);
             AddGenericText(ct, "genericDescription", "description", briefing, options.GenericDescription);
             ct.AddValue("synopsis", options.Synopsis ?? MakeSynopsis(briefing, title));
@@ -4100,7 +7088,7 @@ namespace ContractBuilder.Core
             if (options.Prestige != null) foreach (var level in options.Prestige) ct.AddValue("prestige", level);
             if (!string.IsNullOrEmpty(options.TargetBody))
             {
-                if (options.Bodies.Exists(options.TargetBody)) ct.AddValue("targetBody", options.TargetBody);
+                if (options.Bodies.Exists(options.TargetBody)) ct.AddValue("targetBody", FixedTargetBody(options.TargetBody));
                 else report.Error(null, "Contract Settings: unknown target body '" + options.TargetBody + "'.");
             }
             if (!string.IsNullOrEmpty(options.Notes)) ct.AddValue("notes", options.Notes);
@@ -4124,15 +7112,21 @@ namespace ContractBuilder.Core
             }
             if (options.Deadline > 0) ct.AddValue("deadline", options.Deadline);
 
-            double advance = options.AdvanceFunds + extraAdvanceFunds;
-            double reward = options.RewardFunds + extraRewardFunds;
-            double failure = options.FailureFunds + extraFailureFunds;
-            if (advance != 0) ct.AddValue("advanceFunds", advance);
-            if (reward != 0) ct.AddValue("rewardFunds", reward);
-            if (options.RewardScience != 0) ct.AddValue("rewardScience", options.RewardScience);
-            if (options.RewardReputation != 0) ct.AddValue("rewardReputation", options.RewardReputation);
-            if (failure != 0) ct.AddValue("failureFunds", failure);
-            if (options.FailureReputation != 0) ct.AddValue("failureReputation", options.FailureReputation);
+            AddReward(ct, "advanceFunds", options.AdvanceFunds, extraAdvanceFunds);
+            AddReward(ct, "rewardFunds", options.RewardFunds, extraRewardFunds);
+            AddReward(ct, "rewardScience", options.RewardScience, 0);
+            AddReward(ct, "rewardReputation", options.RewardReputation, 0);
+            AddReward(ct, "failureFunds", options.FailureFunds, extraFailureFunds);
+            AddReward(ct, "failureReputation", options.FailureReputation, 0);
+
+            // Per-objective penalties from Change Funds on a failure path
+            foreach (var kv in paramFailureFunds)
+            {
+                CfgNode p;
+                if (!paramsByName.TryGetValue(kv.Key, out p) || kv.Value <= 0) continue;
+                double existing = p.GetDouble("failureFunds", 0);
+                p.SetValue("failureFunds", CfgNode.FormatNumber(existing + kv.Value));
+            }
 
             // Per-step funds from "Funds" action nodes
             foreach (var kv in paramFunds)
@@ -4151,6 +7145,15 @@ namespace ContractBuilder.Core
                 }
             }
 
+            // Objective Options' Contract Configurator values replace what the nodes set
+            // (the first line for a key replaces the node's values; more lines with the same key add to it, e.g. a list of parts)
+            var ccSet = new HashSet<KeyValuePair<CfgNode, string>>();
+            foreach (var v in ccValues)
+            {
+                if (ccSet.Add(new KeyValuePair<CfgNode, string>(v.Param, v.Key))) v.Param.RemoveValue(v.Key);
+                if (v.Value.Length > 0) v.Param.AddValue(v.Key, v.Value);
+            }
+
             if (mainItems.Count == 0)
             {
                 // only start-docked objectives
@@ -4167,6 +7170,7 @@ namespace ContractBuilder.Core
                 ct.AddNode(seq);
             }
             foreach (var objective in parallelItems) ct.AddNode(objective);
+            foreach (var objective in customParams) ct.AddNode(objective);
             foreach (var f in failureParams) ct.AddNode(f);
             foreach (var r in requirements) ct.AddNode(r);
             foreach (var v in VariablesInDependencyOrder())
@@ -4174,8 +7178,22 @@ namespace ContractBuilder.Core
                 foreach (var h in v.Helpers) ct.AddNode(h);
                 ct.AddNode(v.Data);
             }
+            foreach (var d in repeatData) ct.AddNode(d);
+            foreach (var d in customData) ct.AddNode(d);
+            ResolvePassengers();
             foreach (var b in behaviours) ct.AddNode(b);
+            if (unwrapGroups.Count > 0) UnwrapRepeatGroups(ct);
+            if (wrapLeaves.Count > 0) WrapRepeatLeaves(ct, false);
+            ResolveRepeatReferences();
+            foreach (var kv in customValues) ct.SetValue(kv.Key, kv.Value);
             LockPassedSteps(ct);
+            var hiddenFound = new HashSet<string>();
+            HideStepsUntilNext(ct, hiddenFound);
+            foreach (var kv in hiddenUntilNext)
+            {
+                if (!hiddenFound.Contains(kv.Key))
+                    report.Warn(kv.Value, "'Hidden until it's the next step' only applies to objectives connected in order (a chain), so it does nothing here.");
+            }
             return ct;
         }
 
@@ -4218,7 +7236,9 @@ namespace ContractBuilder.Core
             string generic = ContractVariables.Genericize(text, variables);
             if (!string.IsNullOrEmpty(given))
             {
-                var bad = ContractVariables.NonDeterministic(given, variables);
+                // In an expression ("Launch into " + @/targetBody + "'s orbit"), text in quotes is just text
+                string scanned = given.TrimStart().StartsWith("\"") ? QuotedText.Replace(given, "\"\"") : given;
+                var bad = ContractVariables.NonDeterministic(scanned, variables);
                 if (bad.Count > 0)
                 {
                     report.Error(null, "Contract Settings: the generic " + field + " is used before the variables are worked out, so it can't use @/" +
@@ -4229,6 +7249,13 @@ namespace ContractBuilder.Core
                 return;
             }
             if (generic == null) return;
+            if (text.TrimStart().StartsWith("\"") || LooksLikeExpression(text))
+            {
+                // An expression (e.g. "Add " + @/ordinal + " relay"): swapping its variables for wording would break it
+                report.Note(null, "The " + field + " is an expression that uses variables, so no generic " + field + " was made from it. " +
+                                  "If Contract Configurator asks for one, set it in Contract Settings.");
+                return;
+            }
             ct.AddValue(key, generic);
             report.Note(null, "The " + field + " uses variables, so Contract Configurator also needs a generic " + field +
                               " for when they aren't worked out yet (e.g. in Mission Control's list of contracts you can't take). Made one: \"" +

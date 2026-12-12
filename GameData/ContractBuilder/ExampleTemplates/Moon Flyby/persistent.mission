@@ -1413,7 +1413,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,0
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -1527,7 +1527,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,250
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -1672,12 +1672,12 @@ MISSION
 			title = Use Variables
 			id = 8e2c643a-4dc3-44fb-9a46-969e29702488
 			description = Make a node use variables
-			category = Contract
+			category = Utility
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = 300,150
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -1688,7 +1688,7 @@ MISSION
 			isLogicNode = True
 			basicNodeSource = UseVariables
 			basicNodeIconURL = dialog-message
-			nodeColor = #7F7F7F
+			nodeColor = #F68834
 			dockParentNodeID = 67381023-5919-4079-9be4-a8519564efc3
 			missionEndOptions = Success
 			TESTGROUPS
@@ -1748,7 +1748,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,400
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False

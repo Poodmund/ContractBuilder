@@ -174,10 +174,33 @@ namespace ContractBuilder
             }
         }
 
+        /// <summary>
+        /// Projects saved before RedockPatch can list a node as docked onto its old parent as well as its new one. Each
+        /// node saves its own parent, so a node is taken out of any other node's list of docked nodes.
+        /// </summary>
+        private static void RemoveStaleDocking(Expansions.Missions.Mission mission)
+        {
+            try
+            {
+                for (int i = 0; i < mission.nodes.Count; i++)
+                {
+                    var node = mission.nodes.At(i);
+                    if (node == null || node.dockedNodes == null) continue;
+                    int removed = node.dockedNodes.RemoveAll(d => d != null && d.dockParentNode != null && d.dockParentNode != node);
+                    if (removed > 0) ContractBuilderMode.Log("Removed " + removed + " stale docked node reference(s) from '" + node.Title + "'.");
+                }
+            }
+            catch (Exception e)
+            {
+                ContractBuilderMode.LogWarning("Couldn't check the docked nodes: " + e.Message);
+            }
+        }
+
         private static void Prefix(MissionEditorLogic __instance, Expansions.Missions.Mission mission)
         {
             if (!ContractBuilderMode.Active || mission == null || mission.nodes == null || mission.startNode == null) return;
             if (CreateEmptyMissionPatch.Creating) RemoveDefaultVessel(mission);
+            RemoveStaleDocking(mission);
             try
             {
                 for (int i = 0; i < mission.nodes.Count; i++)
@@ -369,6 +392,25 @@ namespace ContractBuilder
 namespace ContractBuilder
 {
     /// <summary>
+    /// The stock validator fails every node with no arrow out that isn't an End node ("No out connector and node is
+    /// not an End node"). In a contract that's normal for requirements, setup and variable nodes, nodes docked onto
+    /// objectives (Objective Options, actions) and unconnected objectives, so in the Contract Builder that stock check
+    /// is skipped; the converter checks the flow itself and reports what it can't use.
+    /// </summary>
+    [HarmonyPatch(typeof(MissionEditorValidator), "AddNodeFail")]
+    internal static class SkipNoOutConnectorFailPatch
+    {
+        private static string noOutConnector;
+
+        private static bool Prefix(string message)
+        {
+            if (!ContractBuilderMode.Active || message == null) return true;
+            if (noOutConnector == null) noOutConnector = KSP.Localization.Localizer.Format("#autoLOC_8006040");
+            return message != noOutConnector;
+        }
+    }
+
+    /// <summary>
     /// In contract mode the stock "Contract Validation Report" also includes the converter's findings:
     /// export-blocking errors (Fail), dropped/approximated things (Warn) and notes (Pass), attached to
     /// the node they concern so the editor highlights them.
@@ -417,6 +459,69 @@ namespace ContractBuilder
                 if (n != null && n.id.ToString() == id) return n;
             }
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Adds a "Copy Text" button to the Validation Report dialog, next to OK: it copies every result (the
+    /// stock checks and the Contract Builder's) to the clipboard, to paste into a forum post or a bug report.
+    /// </summary>
+    [HarmonyPatch(typeof(MissionValidationDialog), "Display")]
+    internal static class ValidationCopyButtonPatch
+    {
+        private const string ButtonName = "ContractBuilderCopyText";
+        private static readonly System.Reflection.FieldInfo OkButton = AccessTools.Field(typeof(MissionValidationDialog), "btnOK");
+
+        private static void Postfix(MissionValidationDialog __result)
+        {
+            if (!ContractBuilderMode.Active || __result == null || OkButton == null) return;
+            try
+            {
+                var ok = OkButton.GetValue(__result) as UnityEngine.UI.Button;
+                if (ok == null || ok.transform.parent == null || ok.transform.parent.Find(ButtonName) != null) return;
+                var go = UnityEngine.Object.Instantiate(ok.gameObject, ok.transform.parent, false);
+                go.name = ButtonName;
+                var button = go.GetComponent<UnityEngine.UI.Button>();
+                button.onClick = new UnityEngine.UI.Button.ButtonClickedEvent();
+                button.onClick.AddListener(Copy);
+                foreach (var t in go.GetComponentsInChildren<TMPro.TMP_Text>(true)) t.text = "Copy Text";
+                foreach (var t in go.GetComponentsInChildren<UnityEngine.UI.Text>(true)) t.text = "Copy Text";
+                go.transform.SetSiblingIndex(ok.transform.GetSiblingIndex());
+                if (ok.transform.parent.GetComponent<UnityEngine.UI.LayoutGroup>() == null)
+                {
+                    // Not laid out automatically: put it to the left of OK
+                    var rect = go.transform as RectTransform;
+                    var okRect = ok.transform as RectTransform;
+                    if (rect != null && okRect != null) rect.anchoredPosition = okRect.anchoredPosition - new Vector2(okRect.rect.width + 10f, 0f);
+                }
+            }
+            catch (Exception e)
+            {
+                ContractBuilderMode.LogWarning("Couldn't add the Copy Text button to the Validation Report: " + e.Message);
+            }
+        }
+
+        private static void Copy()
+        {
+            var validator = MissionEditorValidator.Instance;
+            var mission = EditorBridge.CurrentMission;
+            var sb = new System.Text.StringBuilder();
+            sb.Append("Validation Report: ").Append(mission != null ? KSP.Localization.Localizer.Format(mission.title) : "").Append('\n');
+            if (validator != null && validator.Results != null)
+            {
+                foreach (var status in new[] { ValidationStatus.Fail, ValidationStatus.Warn, ValidationStatus.Pass })
+                {
+                    foreach (var r in validator.Results)
+                    {
+                        if (r == null || r.status != status) continue;
+                        sb.Append(status == ValidationStatus.Fail ? "[Error] " : status == ValidationStatus.Warn ? "[Warning] " : "[OK] ");
+                        if (!string.IsNullOrEmpty(r.nodeName)) sb.Append(KSP.Localization.Localizer.Format(r.nodeName)).Append(": ");
+                        sb.Append(r.message).Append('\n');
+                    }
+                }
+            }
+            GUIUtility.systemCopyBuffer = sb.ToString();
+            ScreenMessages.PostScreenMessage("Validation Report copied to the clipboard.", 3f, ScreenMessageStyle.UPPER_CENTER);
         }
     }
 
@@ -520,7 +625,8 @@ namespace ContractBuilder
     ///   Contract Settings, Contract Group  -> Start only (Contract Settings can't be undocked)
     ///   Spawn Vessel, Spawn Kerbal         -> Start (as in the stock editor)
     ///   Action nodes                       -> Start (on acceptance) or an objective (when it's completed)
-    ///   Objective Options                  -> an objective
+    ///   Objective Options                  -> an objective, or a logic group (All Of, Any Of...)
+    ///   Repeat for Each                    -> an objective, or a logic group (All Of, Any Of...)
     ///   Use Variables                      -> an objective, Spawn Vessel or Spawn Kerbal
     ///   Everything else (objectives and stock tests included) -> nothing; connect it with arrows
     ///
@@ -528,7 +634,7 @@ namespace ContractBuilder
     /// </summary>
     internal static class DockingRules
     {
-        internal enum Kind { Other, Start, Settings, Group, ObjectiveOptions, UseVariables, Spawn, Action, Objective }
+        internal enum Kind { Other, Start, Settings, Group, ObjectiveOptions, RepeatForEach, UseVariables, Spawn, Action, Objective, Logic }
 
         internal static Kind KindOf(Expansions.Missions.MENode node)
         {
@@ -542,9 +648,12 @@ namespace ContractBuilder
                     if (a is Nodes.ActionContractSettings) return Kind.Settings;
                     if (a is Nodes.ActionContractGroup) return Kind.Group;
                     if (a is Nodes.ActionObjectiveOptions) return Kind.ObjectiveOptions;
+                    if (a is Nodes.ActionCBRepeatForEach) return Kind.RepeatForEach;
                     if (a is Nodes.ActionUseVariables) return Kind.UseVariables;
-                    // Requirements, Contract Variables and Contract Vessels stay on their own; logic groups use arrows.
-                    if (a is Nodes.ContractNodeModule || a is Nodes.LogicGroupEffect) return Kind.Other;
+                    // Logic groups use arrows, but can take Objective Options (their text, rewards...).
+                    if (a is Nodes.LogicGroupEffect) return Kind.Logic;
+                    // Requirements, Contract Variables and Contract Vessels stay on their own.
+                    if (a is Nodes.ContractNodeModule) return Kind.Other;
                 }
             }
             if (node.HasTestModules) return Kind.Objective;
@@ -563,6 +672,7 @@ namespace ContractBuilder
                 case Kind.Spawn:
                 case Kind.Action:
                 case Kind.ObjectiveOptions:
+                case Kind.RepeatForEach:
                 case Kind.UseVariables:
                     return true;
                 default:
@@ -584,7 +694,9 @@ namespace ContractBuilder
                 case Kind.Action:
                     return t == Kind.Start || t == Kind.Objective;
                 case Kind.ObjectiveOptions:
-                    return t == Kind.Objective;
+                    return t == Kind.Objective || t == Kind.Logic;
+                case Kind.RepeatForEach:
+                    return t == Kind.Objective || t == Kind.Logic;
                 case Kind.UseVariables:
                     return t == Kind.Objective || t == Kind.Spawn;
                 default:
@@ -620,6 +732,38 @@ namespace ContractBuilder
                 __result = false;
             }
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Fixes a stock editor bug: a docked node dragged straight onto another node is docked there, but stays in its old
+    /// parent's list of docked nodes. Deleting the old parent then undocks it from its new one. So before a node docks
+    /// onto a new parent, it's taken out of its old parent's list, as undocking does.
+    /// </summary>
+    [HarmonyPatch(typeof(MEGUINode), "DockNode", new[] { typeof(MEGUINode), typeof(int), typeof(bool) })]
+    internal static class RedockPatch
+    {
+        private static void Prefix(MEGUINode __instance, MEGUINode parentNode)
+        {
+            if (!ContractBuilderMode.Active || __instance == null || __instance.Node == null || parentNode == null) return;
+            try
+            {
+                var old = __instance.Node.dockParentNode;
+                if (old == null || old == parentNode.Node || old.dockedNodes == null) return;
+                old.dockedNodes.Remove(__instance.Node);
+                foreach (var docked in old.dockedNodes)
+                    if (docked != null && docked.guiNode != null) docked.guiNode.UpdateDockedIndex();
+                if (old.guiNode != null)
+                {
+                    var rect = old.guiNode.GetComponent<RectTransform>();
+                    if (rect != null) UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(rect);
+                    old.guiNode.UpdateConnectors();
+                }
+            }
+            catch (Exception e)
+            {
+                ContractBuilderMode.LogWarning("Couldn't take the node off its old parent while docking: " + e.Message);
+            }
         }
     }
 
@@ -660,6 +804,161 @@ namespace ContractBuilder
             catch (Exception e)
             {
                 ContractBuilderMode.LogWarning("Couldn't finish docking the node: " + e.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Which nodes can be End nodes: only steps of the flow (objectives and actions on a path). Not docked nodes,
+    /// setup/requirement/variable nodes, logic groups, or whole-contract rules (Mission Clock, Countdown, Flight
+    /// Conditions with "Fail the contract if not met"). The converter's NotAnEndNodeReason mirrors this.
+    /// </summary>
+    internal static class EndNodeRules
+    {
+        internal static bool CanBeEnd(Expansions.Missions.MENode node)
+        {
+            if (node == null) return true;
+            if (node.IsDocked) return false;
+            if (node.actionModules != null)
+            {
+                foreach (var a in node.actionModules)
+                {
+                    if (a is Nodes.ContractNodeModule || a is Nodes.LogicGroupEffect) return false;
+                }
+            }
+            if (node.testGroups != null)
+            {
+                foreach (var group in node.testGroups)
+                {
+                    if (group == null || group.testModules == null) continue;
+                    foreach (var t in group.testModules)
+                    {
+                        if (t is Nodes.TestCBMissionTimer || t is Nodes.TestCBCountdown) return false;
+                        var flight = t as Nodes.TestCBFlightConditions;
+                        if (flight != null && flight.failWhenUnmet) return false;
+                    }
+                }
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Hides the "End node" checkbox on nodes that can't end a contract (EndNodeRules). If it's already ticked (an
+    /// older project), it stays visible so it can be unticked; the export reports it as an error. Their Contract End
+    /// section is removed by HideContractEndSectionPatch.
+    /// </summary>
+    [HarmonyPatch(typeof(MEGUIParameter), "DisplayParameterObject")]
+    internal static class HideEndNodeCheckboxPatch
+    {
+        private static void Postfix(MEGUIParameter __instance, BaseAPField ___field)
+        {
+            if (!ContractBuilderMode.Active || ___field == null || ___field.name != "isEndNode") return;
+            try
+            {
+                var node = ___field.host as Expansions.Missions.MENode;
+                if (node == null || node.isEndNode || EndNodeRules.CanBeEnd(node)) return;
+                __instance.gameObject.SetActive(false);
+            }
+            catch (Exception e)
+            {
+                ContractBuilderMode.LogWarning("Couldn't check the End node option: " + e.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Leaves the "Contract End" section (stock group "MissionEnd") out of the settings of nodes that can't end a
+    /// contract (EndNodeRules). The stock editor builds the node settings with a list of groups to leave out (it adds
+    /// MissionEnd for nodes with arrows out); while it builds them for such a node, MissionEnd is added to that list.
+    /// </summary>
+    [HarmonyPatch(typeof(MEActionPane), "DisplayNodeSettingsSection")]
+    internal static class HideContractEndSectionPatch
+    {
+        /// <summary>The node whose settings are being built, if it can't end a contract.</summary>
+        internal static Expansions.Missions.MENode NotEndable;
+
+        private static void Prefix(Expansions.Missions.MENode node)
+        {
+            NotEndable = null;
+            if (!ContractBuilderMode.Active || node == null || (node.mission != null && node.mission.startNode == node)) return;
+            try
+            {
+                if (!EndNodeRules.CanBeEnd(node)) NotEndable = node;
+            }
+            catch (Exception e)
+            {
+                ContractBuilderMode.LogWarning("Couldn't check the Contract End section: " + e.Message);
+            }
+        }
+
+        private static void Finalizer()
+        {
+            NotEndable = null;
+        }
+    }
+
+    [HarmonyPatch(typeof(MEActionPane), "AddParameterBlock")]
+    internal static class HideContractEndSectionBlockPatch
+    {
+        private static void Prefix(List<string> invalidGroups)
+        {
+            if (HideContractEndSectionPatch.NotEndable == null || invalidGroups == null) return;
+            if (!invalidGroups.Contains("MissionEnd")) invalidGroups.Add("MissionEnd");
+        }
+    }
+
+    /// <summary>
+    /// The node settings' "Contract End" section (stock group "MissionEnd") starts collapsed in the stock editor. In the
+    /// Contract Builder it only appears once "End node" is ticked, so it's shown expanded.
+    /// </summary>
+    [HarmonyPatch(typeof(BaseAPField), "get_GroupStartCollapsed")]
+    internal static class ExpandContractEndGroupPatch
+    {
+        private static void Postfix(BaseAPField __instance, ref bool __result)
+        {
+            if (__result && ContractBuilderMode.Active && __instance.Group == "MissionEnd") __result = false;
+        }
+    }
+
+    /// <summary>
+    /// Stock nodes that a Contract Builder node replaces (NodeSupport.IsSupersededInSidebar) aren't shown in the
+    /// sidebar. They stay in the editor's node list, because placed nodes look up their definition there when a
+    /// project is loaded, so older projects and the example templates still open and export.
+    /// </summary>
+    [HarmonyPatch]
+    internal static class HideSupersededNodesPatch
+    {
+        private static readonly System.Reflection.FieldInfo StoredIcons = AccessTools.Field(typeof(MENodeCategorizer), "storedNodeIcons");
+
+        private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
+        {
+            var byIcon = AccessTools.Method(typeof(MENodeCategorizer), "DisplayStoredIcon", new[] { typeof(MEGUINodeIcon) });
+            if (byIcon != null) yield return byIcon;
+            var byIndex = AccessTools.Method(typeof(MENodeCategorizer), "DisplayStoredIcon", new[] { typeof(int) });
+            if (byIndex != null) yield return byIndex;
+        }
+
+        private static bool Prefix(MENodeCategorizer __instance, object[] __args)
+        {
+            if (!ContractBuilderMode.Active || __args == null || __args.Length == 0) return true;
+            try
+            {
+                var icon = __args[0] as MEGUINodeIcon;
+                if (icon == null && __args[0] is int && StoredIcons != null)
+                {
+                    var list = StoredIcons.GetValue(__instance) as System.Collections.IList;
+                    int index = (int)__args[0];
+                    if (list != null && index >= 0 && index < list.Count) icon = list[index] as MEGUINodeIcon;
+                }
+                if (icon == null || icon.IsCanvasNode || icon.basicNode == null) return true;
+                // Leave it hidden (stored icons are inactive until displayed).
+                return !NodeSupport.IsSupersededInSidebar(icon.basicNode.tests);
+            }
+            catch (Exception e)
+            {
+                ContractBuilderMode.LogWarning("Couldn't check a sidebar node: " + e.Message);
+                return true;
             }
         }
     }
@@ -804,6 +1103,99 @@ namespace ContractBuilder
             {
                 ContractBuilderMode.LogWarning("Couldn't wrap a tooltip: " + e.Message);
             }
+        }
+    }
+}
+
+namespace ContractBuilder
+{
+    /// <summary>
+    /// The text areas of Custom Objective and Custom Config hold whole blocks of config, so they're made much taller
+    /// than the stock text area, with the text starting at the top and scrolling inside the box (mouse wheel or caret).
+    /// </summary>
+    [HarmonyPatch(typeof(MEGUIParameterTextArea), "Setup")]
+    internal static class TallConfigTextAreaPatch
+    {
+        private const float BoxHeight = 380f;
+        private static readonly System.Reflection.MethodInfo HostGetter = AccessTools.PropertyGetter(typeof(MEGUIParameter), "FieldHost");
+        private const float ValuesBoxHeight = 160f;
+        private static readonly System.Reflection.FieldInfo InputField = AccessTools.Field(typeof(MEGUIParameterTextArea), "inputField");
+        private static readonly System.Reflection.FieldInfo FieldField = AccessTools.Field(typeof(MEGUIParameter), "field");
+
+        private static void Postfix(MEGUIParameterTextArea __instance)
+        {
+            if (!ContractBuilderMode.Active || __instance == null) return;
+            try
+            {
+                object host = HostGetter != null ? HostGetter.Invoke(__instance, null) : null;
+                float height;
+                if (host is Nodes.TestCBCustomParameter || host is Nodes.ActionCBCustomConfig)
+                {
+                    height = BoxHeight;
+                }
+                else if (host is Nodes.ActionObjectiveOptions)
+                {
+                    // Only the Contract Configurator values box, not Notes or Message when completed
+                    var field = FieldField != null ? FieldField.GetValue(__instance) as BaseAPField : null;
+                    if (field == null || field.name != "ccValues") return;
+                    height = ValuesBoxHeight;
+                }
+                else
+                {
+                    return;
+                }
+                var input = InputField != null ? InputField.GetValue(__instance) as TMPro.TMP_InputField : null;
+                if (input == null) return;
+
+                input.lineType = TMPro.TMP_InputField.LineType.MultiLineNewline;
+                Tall(input.gameObject, height);
+                Tall(__instance.gameObject, height + 40f);
+
+                var text = input.textComponent;
+                if (text != null)
+                {
+                    text.alignment = TMPro.TextAlignmentOptions.TopLeft;
+                    text.enableWordWrapping = false;
+                    text.overflowMode = TMPro.TextOverflowModes.Overflow;
+                    var viewport = input.textViewport != null ? input.textViewport : text.rectTransform.parent as RectTransform;
+                    if (viewport != null && viewport.GetComponent<UnityEngine.UI.RectMask2D>() == null)
+                        viewport.gameObject.AddComponent<UnityEngine.UI.RectMask2D>();
+                    if (input.textViewport == null && viewport != null) input.textViewport = viewport;
+                }
+                var parentRect = __instance.transform.parent as RectTransform;
+                if (parentRect != null) UnityEngine.UI.LayoutRebuilder.MarkLayoutForRebuild(parentRect);
+            }
+            catch (Exception e)
+            {
+                ContractBuilderMode.LogWarning("Couldn't enlarge the config text box: " + e.Message);
+            }
+        }
+
+        private static void Tall(GameObject go, float height)
+        {
+            var layout = go.GetComponent<UnityEngine.UI.LayoutElement>();
+            if (layout == null) layout = go.AddComponent<UnityEngine.UI.LayoutElement>();
+            layout.minHeight = height;
+            layout.preferredHeight = height;
+            var rect = go.transform as RectTransform;
+            if (rect != null) rect.sizeDelta = new Vector2(rect.sizeDelta.x, height);
+        }
+    }
+}
+
+namespace ContractBuilder
+{
+    /// <summary>
+    /// The editor jumps to its node search box on the ` key, even while you're typing in another box. On UK and other
+    /// keyboards that key is the one for @, so typing a variable (@/name) lost the text box. The Contract Builder has
+    /// no node search, so in contract mode the key does nothing to the editor (the text still gets the @).
+    /// </summary>
+    [HarmonyPatch(typeof(MissionEditorLogic), "InputUpdate")]
+    internal static class NoSearchKeyPatch
+    {
+        private static bool Prefix()
+        {
+            return !(ContractBuilderMode.Active && Input.GetKeyDown(KeyCode.BackQuote));
         }
     }
 }

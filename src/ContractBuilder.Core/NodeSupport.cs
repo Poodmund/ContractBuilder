@@ -50,12 +50,16 @@ namespace ContractBuilder.Core
             { "TestCBVesselType", SupportLevel.Supported },
             { "TestCBNoStaging", SupportLevel.Supported },
             { "TestCBNewVessel", SupportLevel.Supported },
+            { "TestCBReachSpace", SupportLevel.Supported },
+            { "TestCBAstronautsHired", SupportLevel.Supported },
             { "TestCBReturnHome", SupportLevel.Supported },
             { "TestCBVesselDestroyed", SupportLevel.Supported },
             { "TestCBNotVessel", SupportLevel.Supported },
+            { "TestCBDocking", SupportLevel.Supported },
             { "TestCBOrbitalSurvey", SupportLevel.Supported },
             { "TestCBTargetDestroyed", SupportLevel.Supported },
             { "TestCBCountdown", SupportLevel.Supported },
+            { ContractNodes.CustomParameter, SupportLevel.Supported },
             { "TestCBVisitLocation", SupportLevel.Supported },
             { "TestCBOrbitSlot", SupportLevel.Supported },
             // Nodes for other mods (hidden by the plugin when the mod isn't installed)
@@ -71,8 +75,12 @@ namespace ContractBuilder.Core
             { "TestCBRTVesselConnection", SupportLevel.Supported },
             { "TestCBMissionTimer", SupportLevel.Supported },
             { "TestCBReachOrbit", SupportLevel.Supported },
+            { "TestCBFlightConditions", SupportLevel.Supported },
+            { "TestCBCollectScience", SupportLevel.Supported },
             { "TestCBPartTest", SupportLevel.Supported },
             { "TestCBCarryPassengers", SupportLevel.Supported },
+            { "TestCBRecoverPassengers", SupportLevel.Supported },
+            { "TestCBVisitWaypoint", SupportLevel.Supported },
             { "TestCBGeneratedOrbit", SupportLevel.Supported },
 
             { "TestAccuracy", SupportLevel.Dropped },
@@ -120,15 +128,20 @@ namespace ContractBuilder.Core
             { "ActionCBVesselOwnership", SupportLevel.Supported },
             { "ActionCBCopyCraft", SupportLevel.Supported },
             { "ActionCBMail", SupportLevel.Supported },
+            { "ActionCBDialogBox", SupportLevel.Supported },
             { "ActionCBCutScene", SupportLevel.Supported },
 
             // Contract Builder's own nodes (handled by ContractNodes, not as actions)
             { ContractNodes.SettingsModule, SupportLevel.Supported },
             { ContractNodes.ObjectiveOptions, SupportLevel.Supported },
             { ContractNodes.ContractVessel, SupportLevel.Supported },
+            { ContractNodes.SpawnOptions, SupportLevel.Supported },
+            { ContractNodes.Waypoint, SupportLevel.Supported },
             { ContractNodes.ContractVariable, SupportLevel.Supported },
             { ContractNodes.ContractGroup, SupportLevel.Supported },
             { ContractNodes.UseVariables, SupportLevel.Supported },
+            { ContractNodes.RepeatForEach, SupportLevel.Supported },
+            { ContractNodes.CustomConfig, SupportLevel.Supported },
             { ContractNodes.ChangeCounter, SupportLevel.Supported },
             { ContractNodes.RequireCounter, SupportLevel.Supported },
             { ContractNodes.RequireExpression, SupportLevel.Supported },
@@ -136,6 +149,7 @@ namespace ContractBuilder.Core
             { ContractNodes.AnyOf, SupportLevel.Supported },
             { ContractNodes.AtLeast, SupportLevel.Supported },
             { ContractNodes.AtMost, SupportLevel.Supported },
+            { ContractNodes.NoneOf, SupportLevel.Supported },
             { ContractNodes.RequireSCANsatCoverage, SupportLevel.Supported },
             { ContractNodes.RequireSCANsatLocation, SupportLevel.Supported },
             { ContractNodes.RequireRTCoverage, SupportLevel.Supported },
@@ -191,6 +205,29 @@ namespace ContractBuilder.Core
         /// Builder's node list: every module must be convertible. Score/camera-only modules and
         /// "Always False" are hidden too, since they'd only be dropped on export.
         /// </summary>
+        /// <summary>
+        /// Stock nodes replaced by a Contract Builder node with more options. They're still exported (projects and
+        /// example templates use them), but the sidebar no longer offers them.
+        /// </summary>
+        private static readonly HashSet<string> Superseded = new HashSet<string>
+        {
+            "TestScienceExperiment",   // Collect Science
+            "TestVesselAltitude",      // Flight Conditions
+            "TestVesselVelocity",      // Flight Conditions
+            "TestPartDocking",         // Docking (picks vessels, not parts, so it works with Contract Vessels)
+        };
+
+        /// <summary>True if the sidebar shouldn't offer a node with these test modules (see Superseded).</summary>
+        public static bool IsSupersededInSidebar(IEnumerable<string> tests)
+        {
+            if (tests == null) return false;
+            foreach (var t in tests)
+            {
+                if (t != null && Superseded.Contains(t)) return true;
+            }
+            return false;
+        }
+
         public static bool IsAllowedInContractBuilder(IEnumerable<string> tests, IEnumerable<string> actions)
         {
             if (tests != null)

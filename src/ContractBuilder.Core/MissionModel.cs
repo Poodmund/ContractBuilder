@@ -51,6 +51,17 @@ namespace ContractBuilder.Core
         public bool PlayerCreated;
         public string CraftFile;
         public string Facility;
+
+        /// <summary>
+        /// A Spawn Vessel's vessel name. With no craft picked the editor stores a localisation tag
+        /// (shown as "Unnamed Vessel"), which would end up as the vessel's name in the contract.
+        /// </summary>
+        public static string ShipName(CfgNode vs)
+        {
+            string name = vs != null ? vs.GetValue("ship", "Vessel") : "Vessel";
+            if (string.IsNullOrEmpty(name) || name.StartsWith("#")) return "Unnamed Vessel";
+            return name;
+        }
     }
 
     /// <summary>A parsed .mission file plus the graph built from it.</summary>
@@ -154,7 +165,7 @@ namespace ContractBuilder.Core
                     var v = new MissionVessel
                     {
                         PersistentId = vs.GetValue("persistentId", ""),
-                        Name = vs.GetValue("ship", "Vessel"),
+                        Name = MissionVessel.ShipName(vs),
                         PlayerCreated = vs.GetBool("playerCreated"),
                         CraftFile = vs.GetValue("craftFile", ""),
                         Facility = loc != null ? loc.GetValue("facility", "VAB") : "VAB",

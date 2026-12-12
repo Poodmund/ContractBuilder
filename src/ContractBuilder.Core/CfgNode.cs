@@ -47,6 +47,21 @@ namespace ContractBuilder.Core
             return GetValue(key) != null;
         }
 
+        /// <summary>A deep copy.</summary>
+        public CfgNode Copy()
+        {
+            var c = new CfgNode(Name);
+            c.Values.AddRange(Values);
+            foreach (var n in Nodes) c.Nodes.Add(n.Copy());
+            return c;
+        }
+
+        /// <summary>Removes every value with this key.</summary>
+        public void RemoveValue(string key)
+        {
+            Values.RemoveAll(kv => kv.Key == key);
+        }
+
         public bool GetBool(string key, bool fallback = false)
         {
             string v = GetValue(key);
@@ -127,14 +142,6 @@ namespace ContractBuilder.Core
         {
             Nodes.Add(node);
             return node;
-        }
-
-        public CfgNode DeepCopy()
-        {
-            var copy = new CfgNode(Name);
-            copy.Values.AddRange(Values);
-            foreach (var n in Nodes) copy.Nodes.Add(n.DeepCopy());
-            return copy;
         }
 
         public static string FormatNumber(double value)

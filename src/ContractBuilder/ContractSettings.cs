@@ -17,7 +17,7 @@ namespace ContractBuilder
             return new ExportOptions
             {
                 GroupName = GroupName,
-                GameDataFolder = "ContractBuilder/Contracts",
+                GameDataFolder = ContractNodes.DefaultExportFolder,
                 RewardFunds = 10000,
                 RewardReputation = 5,
                 FailureReputation = 5,

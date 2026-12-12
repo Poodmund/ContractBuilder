@@ -1413,7 +1413,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,0
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -1456,11 +1456,14 @@ MISSION
 					parametersDisplayedInSAP = autoAccept
 					parametersDisplayedInSAP = deadlineDays
 					parametersDisplayedInSAP = cancellable
+					parametersDisplayedInSAP = oneStepAtATime
 					parametersDisplayedInSAP = agent
 					parametersDisplayedInSAP = targetBody
 					parametersDisplayedInSAP = contractDescription
 					parametersDisplayedInSAP = genericTitle
 					parametersDisplayedInSAP = genericDescription
+					parametersDisplayedInSAP = subject
+					parametersDisplayedInSAP = topic
 					parametersDisplayedInSAP = synopsis
 					parametersDisplayedInSAP = completedMessage
 					parametersDisplayedInSAP = notes
@@ -1527,7 +1530,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,250
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -1589,7 +1592,7 @@ MISSION
 		{
 			title = Mun Surface Temperature
 			id = ad944f0c-eb27-4e42-b3aa-eae08db4a13e
-			description = Check science experiment results
+			description = Run an experiment, optionally bring it home
 			category = ResourcesAndScience
 			showScreenMessage = False
 			msgTime = 5
@@ -1604,7 +1607,7 @@ MISSION
 			activateOnceOnly = True
 			activatedUT = 0
 			isLogicNode = False
-			basicNodeSource = ScienceExperiment
+			basicNodeSource = CollectScience
 			basicNodeIconURL = science-experiment
 			nodeColor = #C3F948
 			missionEndOptions = Success
@@ -1623,19 +1626,20 @@ MISSION
 					title = 
 					TESTMODULE
 					{
-						name = TestScienceExperiment
+						name = TestCBCollectScience
 						title = Mun Surface Temperature
-						parametersDisplayedInSAP = experimentID
-						parametersDisplayedInSAP = experimentSituation
-						parametersDisplayedInSAP = DeployorReceived
-						experimentID = temperatureScan
-						experimentSituation = SrfLanded
-						testsSuccessful = False
-						DeployorReceived = Received
-						BIOMEDATA
-						{
-							bodyName = Mun
-						}
+						parametersDisplayedInSAP = experiment
+						parametersDisplayedInSAP = body
+						parametersDisplayedInSAP = biome
+						parametersDisplayedInSAP = situation
+						parametersDisplayedInSAP = location
+						parametersDisplayedInSAP = data
+						experiment = temperatureScan
+						body = Mun
+						biome = 
+						situation = SrfLanded
+						location = Any
+						data = RecoverOrTransmit
 					}
 				}
 			}
@@ -1643,18 +1647,18 @@ MISSION
 			{
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = experimentID
+					module = TestCBCollectScience
+					parameter = experiment
 				}
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = experimentSituation
+					module = TestCBCollectScience
+					parameter = body
 				}
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = DeployorReceived
+					module = TestCBCollectScience
+					parameter = data
 				}
 			}
 		}

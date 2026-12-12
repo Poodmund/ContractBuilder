@@ -16,9 +16,15 @@ namespace ContractBuilder.Nodes
 
     public enum CraftKind { VAB, SPH, SubAssembly }
     public enum KerbalTypeChoice { Crew, Tourist, Applicant, Unowned }
-    public enum PassengerType { Tourist, Crew }
+    public enum PassengerType { Tourist, Crew, Applicant, Unowned }
     public enum ExperimentalUntil { ContractEnds, Never }
-    public enum GeneratedOrbitType { EQUATORIAL, POLAR, STATIONARY, SYNCHRONOUS, KOLNIYA, TUNDRA, RANDOM }
+    public enum DialogPosition { Left, Center, Right }
+    public enum DialogPicture { None, Instructor, NamedKerbal, CrewMember, RandomKerbal, Image }
+    public enum DialogInstructor { Gene, Wernher, Gus, Mortimer, Walt, Linus, Jeb, Bill, Bob, Val }
+    public enum DialogAnimation { None, Idle, LookAround, Sigh, Wonder, ThumbsUp, NodA, NodB, SmileA, SmileB, Disappointed, DisagreeA, DisagreeB, DisagreeC, Sad }
+    public enum DialogColour { Default, White, Grey, Yellow, Orange, Red, Green, KSPGreen, Blue, Cyan }
+    public enum KerbalGender { Male, Female }
+    public enum GeneratedOrbitType { EQUATORIAL, POLAR, STATIONARY, SYNCHRONOUS, KOLNIYA, TUNDRA, RANDOM, EXPRESSION }
 
     /// <summary>An effect: no mission behaviour, export only.</summary>
     public abstract class ContractEffect : ActionModule
@@ -112,6 +118,9 @@ namespace ContractBuilder.Nodes
         [MEGUI_Dropdown(guiName = "New trait", canBePinned = false, resetValue = "Any")]
         public KerbalTrait trait = KerbalTrait.Any;
 
+        [MEGUI_Checkbox(guiName = "Whenever the contract ends", Tooltip = "On: happens when the contract ends in any way (completed, failed, cancelled or expired), wherever the node is placed. Off: happens where it's placed.", resetValue = "false")]
+        public bool whenContractEnds = false;
+
         protected override string NodeTitle { get { return "Change Kerbal Type"; } }
         public override string GetInfo() { return "Turns kerbals into crew, tourists or applicants, or changes their trait (e.g. a rescued tourist joins the crew)."; }
 
@@ -121,6 +130,7 @@ namespace ContractBuilder.Nodes
             node.AddValue("kerbals", kerbals ?? "");
             node.AddValue("kerbalType", kerbalType.ToString());
             node.AddValue("trait", trait.ToString());
+            node.AddValue("whenContractEnds", whenContractEnds);
         }
 
         public override void Load(ConfigNode node)
@@ -129,6 +139,7 @@ namespace ContractBuilder.Nodes
             Num.ReadText(node, "kerbals", ref kerbals);
             node.TryGetEnum<KerbalTypeChoice>("kerbalType", ref kerbalType, KerbalTypeChoice.Crew);
             node.TryGetEnum<KerbalTrait>("trait", ref trait, KerbalTrait.Any);
+            node.TryGetValue("whenContractEnds", ref whenContractEnds);
         }
     }
 
@@ -149,11 +160,19 @@ namespace ContractBuilder.Nodes
         [MEGUI_VesselSelect(guiName = "Vessel", resetValue = "0")]
         public uint vesselID;
 
-        protected override string NodeTitle { get { return "Destroy Vessel"; } }
-        public override string GetInfo() { return "Removes a vessel spawned by the contract."; }
+        [MEGUI_Checkbox(guiName = "Whenever the contract ends", Tooltip = "On: happens when the contract ends in any way (completed, failed, cancelled or expired), wherever the node is placed. Off: happens where it's placed.", resetValue = "false")]
+        public bool whenContractEnds = false;
 
-        public override void Save(ConfigNode node) { base.Save(node); node.AddValue("vesselID", vesselID); }
-        public override void Load(ConfigNode node) { base.Load(node); node.TryGetValue("vesselID", ref vesselID); }
+        protected override string NodeTitle { get { return "Destroy Vessel"; } }
+        public override string GetNodeBodyParameterString(BaseAPField field)
+        {
+            if (field != null && field.name == "vesselID") return "Vessel: " + ContractVessels.Label(vesselID);
+            return base.GetNodeBodyParameterString(field);
+        }
+        public override string GetInfo() { return "Removes a vessel spawned by the contract, a Contract Vessel or a Vessel variable's vessel."; }
+
+        public override void Save(ConfigNode node) { base.Save(node); node.AddValue("vesselID", vesselID); node.AddValue("whenContractEnds", whenContractEnds); }
+        public override void Load(ConfigNode node) { base.Load(node); node.TryGetValue("vesselID", ref vesselID); node.TryGetValue("whenContractEnds", ref whenContractEnds); }
     }
 
     public class ActionCBVesselOwnership : ContractEffect
@@ -164,11 +183,19 @@ namespace ContractBuilder.Nodes
         [MEGUI_Checkbox(guiName = "Player owns it", Tooltip = "On: the vessel becomes the player's. Off: it becomes an unowned vessel.", resetValue = "true")]
         public bool owned = true;
 
+        [MEGUI_Checkbox(guiName = "Whenever the contract ends", Tooltip = "On: happens when the contract ends in any way (completed, failed, cancelled or expired), wherever the node is placed. Off: happens where it's placed.", resetValue = "false")]
+        public bool whenContractEnds = false;
+
         protected override string NodeTitle { get { return "Change Vessel Ownership"; } }
+        public override string GetNodeBodyParameterString(BaseAPField field)
+        {
+            if (field != null && field.name == "vesselID") return "Vessel: " + ContractVessels.Label(vesselID);
+            return base.GetNodeBodyParameterString(field);
+        }
         public override string GetInfo() { return "Gives a vessel to the player, or takes it away."; }
 
-        public override void Save(ConfigNode node) { base.Save(node); node.AddValue("vesselID", vesselID); node.AddValue("owned", owned); }
-        public override void Load(ConfigNode node) { base.Load(node); node.TryGetValue("vesselID", ref vesselID); node.TryGetValue("owned", ref owned); }
+        public override void Save(ConfigNode node) { base.Save(node); node.AddValue("vesselID", vesselID); node.AddValue("owned", owned); node.AddValue("whenContractEnds", whenContractEnds); }
+        public override void Load(ConfigNode node) { base.Load(node); node.TryGetValue("vesselID", ref vesselID); node.TryGetValue("owned", ref owned); node.TryGetValue("whenContractEnds", ref whenContractEnds); }
     }
 
     public class ActionCBCopyCraft : ContractEffect
@@ -179,11 +206,14 @@ namespace ContractBuilder.Nodes
         [MEGUI_Dropdown(guiName = "Copy to", canBePinned = false, resetValue = "VAB")]
         public CraftKind craftType = CraftKind.VAB;
 
+        [MEGUI_Checkbox(guiName = "Whenever the contract ends", Tooltip = "On: happens when the contract ends in any way (completed, failed, cancelled or expired), wherever the node is placed. Off: happens where it's placed.", resetValue = "false")]
+        public bool whenContractEnds = false;
+
         protected override string NodeTitle { get { return "Give Craft File"; } }
         public override string GetInfo() { return "Copies a craft file into the player's save, so they can launch it."; }
 
-        public override void Save(ConfigNode node) { base.Save(node); node.AddValue("url", url ?? ""); node.AddValue("craftType", craftType.ToString()); }
-        public override void Load(ConfigNode node) { base.Load(node); Num.ReadText(node, "url", ref url); node.TryGetEnum<CraftKind>("craftType", ref craftType, CraftKind.VAB); }
+        public override void Save(ConfigNode node) { base.Save(node); node.AddValue("url", url ?? ""); node.AddValue("craftType", craftType.ToString()); node.AddValue("whenContractEnds", whenContractEnds); }
+        public override void Load(ConfigNode node) { base.Load(node); Num.ReadText(node, "url", ref url); node.TryGetEnum<CraftKind>("craftType", ref craftType, CraftKind.VAB); node.TryGetValue("whenContractEnds", ref whenContractEnds); }
     }
 
     public class ActionCBMail : ContractEffect
@@ -199,6 +229,119 @@ namespace ContractBuilder.Nodes
 
         public override void Save(ConfigNode node) { base.Save(node); node.AddValue("subject", subject ?? ""); node.AddValue("message", message ?? ""); }
         public override void Load(ConfigNode node) { base.Load(node); Num.ReadText(node, "subject", ref subject); Num.ReadText(node, "message", ref message); }
+    }
+
+    /// <summary>
+    /// A Contract Configurator dialog box: title, position and size, a picture (an instructor, a Kerbal's portrait or an
+    /// image) beside the text, and an optional second block of text below.
+    /// </summary>
+    public class ActionCBDialogBox : ContractEffect
+    {
+        [MEGUI_InputField(guiName = "Title", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        public string boxTitle = "";
+
+        [MEGUI_Dropdown(guiName = "Title colour", canBePinned = false, Tooltip = "Also used for the name under the picture.", resetValue = "Default")]
+        public DialogColour titleColour = DialogColour.Default;
+
+        [MEGUI_Dropdown(guiName = "Position", canBePinned = false, resetValue = "Center")]
+        public DialogPosition position = DialogPosition.Center;
+
+        [MEGUI_InputField(guiName = "Width (0.1-1 of the screen)", ContentType = MEGUI_Control.InputContentType.DecimalNumber, resetValue = "0.5")]
+        public float width = 0.5f;
+
+        [MEGUI_InputField(guiName = "Height (0 = fit the text)", Tooltip = "0.1-1 of the screen, or 0 to fit the contents.", ContentType = MEGUI_Control.InputContentType.DecimalNumber, resetValue = "0")]
+        public float height = 0f;
+
+        [MEGUI_Dropdown(guiName = "Picture", canBePinned = false, Tooltip = "Shown beside the text. Instructor: Gene, Wernher... animated. NamedKerbal: a Kerbal's portrait by name. CrewMember: one of the crew of the vessel in flight. RandomKerbal: a made-up Kerbal. Image: a picture file in GameData.", resetValue = "None")]
+        public DialogPicture picture = DialogPicture.None;
+
+        [MEGUI_Dropdown(guiName = "Instructor", canBePinned = false, resetValue = "Gene")]
+        public DialogInstructor instructor = DialogInstructor.Gene;
+
+        [MEGUI_Dropdown(guiName = "Instructor animation", canBePinned = false, Tooltip = "None: the instructor's usual idle animations.", resetValue = "None")]
+        public DialogAnimation animation = DialogAnimation.None;
+
+        [MEGUI_InputField(guiName = "Kerbal name", Tooltip = "e.g. Jebediah Kerman, or a Kerbal the contract spawns.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        public string kerbalName = "";
+
+        [MEGUI_InputField(guiName = "Crew member (1 = first)", Tooltip = "Which of the active vessel's crew.", ContentType = MEGUI_Control.InputContentType.IntegerNumber, resetValue = "1")]
+        public int crewMember = 1;
+
+        [MEGUI_Dropdown(guiName = "Random Kerbal's gender", canBePinned = false, resetValue = "Male")]
+        public KerbalGender gender = KerbalGender.Male;
+
+        [MEGUI_InputField(guiName = "Image file", Tooltip = "Path inside GameData without the extension, e.g. MyPack/Images/station.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        public string imageUrl = "";
+
+        [MEGUI_InputField(guiName = "Name under the picture", Tooltip = "Optional. Instructor: replaces the instructor's name. Image: a caption. Kerbals show their own name.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        public string characterName = "";
+
+        [MEGUI_Checkbox(guiName = "Show the name", Tooltip = "Show the instructor's or Kerbal's name under the picture.", resetValue = "true")]
+        public bool showName = true;
+
+        [MEGUI_TextArea(guiName = "Text", resetValue = "")]
+        public string text = "";
+
+        [MEGUI_Dropdown(guiName = "Text colour", canBePinned = false, resetValue = "Default")]
+        public DialogColour textColour = DialogColour.Default;
+
+        [MEGUI_InputField(guiName = "Font size", ContentType = MEGUI_Control.InputContentType.IntegerNumber, resetValue = "20")]
+        public int fontSize = 20;
+
+        [MEGUI_TextArea(guiName = "More text (below, full width)", Tooltip = "Optional: a second block of text under the picture and text.", resetValue = "")]
+        public string moreText = "";
+
+        protected override string NodeTitle { get { return "Dialog Box"; } }
+        public override string GetInfo() { return "Shows a dialog box: a title, a picture (instructor, Kerbal or image) and text, positioned and sized as you like."; }
+
+        public override void Save(ConfigNode node)
+        {
+            base.Save(node);
+            node.AddValue("boxTitle", boxTitle ?? "");
+            node.AddValue("titleColour", titleColour.ToString());
+            node.AddValue("position", position.ToString());
+            node.AddValue("width", Num.S(width));
+            node.AddValue("height", Num.S(height));
+            node.AddValue("picture", picture.ToString());
+            node.AddValue("instructor", instructor.ToString());
+            node.AddValue("animation", animation.ToString());
+            node.AddValue("kerbalName", kerbalName ?? "");
+            node.AddValue("crewMember", Num.S(crewMember));
+            node.AddValue("gender", gender.ToString());
+            node.AddValue("imageUrl", imageUrl ?? "");
+            node.AddValue("characterName", characterName ?? "");
+            node.AddValue("showName", showName);
+            // Line breaks as \n, like the stock Dialog Message (a config value can't hold a line break)
+            node.AddValue("text", (text ?? "").Replace("\n", "\\n"));
+            node.AddValue("textColour", textColour.ToString());
+            node.AddValue("fontSize", Num.S(fontSize));
+            node.AddValue("moreText", (moreText ?? "").Replace("\n", "\\n"));
+        }
+
+        public override void Load(ConfigNode node)
+        {
+            base.Load(node);
+            Num.ReadText(node, "boxTitle", ref boxTitle);
+            node.TryGetEnum<DialogColour>("titleColour", ref titleColour, DialogColour.Default);
+            node.TryGetEnum<DialogPosition>("position", ref position, DialogPosition.Center);
+            Num.Read(node, "width", ref width);
+            Num.Read(node, "height", ref height);
+            node.TryGetEnum<DialogPicture>("picture", ref picture, DialogPicture.None);
+            node.TryGetEnum<DialogInstructor>("instructor", ref instructor, DialogInstructor.Gene);
+            node.TryGetEnum<DialogAnimation>("animation", ref animation, DialogAnimation.None);
+            Num.ReadText(node, "kerbalName", ref kerbalName);
+            Num.Read(node, "crewMember", ref crewMember);
+            node.TryGetEnum<KerbalGender>("gender", ref gender, KerbalGender.Male);
+            Num.ReadText(node, "imageUrl", ref imageUrl);
+            Num.ReadText(node, "characterName", ref characterName);
+            node.TryGetValue("showName", ref showName);
+            Num.ReadText(node, "text", ref text);
+            text = text.Replace("\\n", "\n");
+            node.TryGetEnum<DialogColour>("textColour", ref textColour, DialogColour.Default);
+            Num.Read(node, "fontSize", ref fontSize);
+            Num.ReadText(node, "moreText", ref moreText);
+            moreText = moreText.Replace("\\n", "\n");
+        }
     }
 
     public class ActionCBCutScene : ContractEffect
@@ -217,10 +360,10 @@ namespace ContractBuilder.Nodes
 
     public class TestCBCarryPassengers : ContractVesselObjective
     {
-        [MEGUI_InputField(guiName = "Number of passengers", ContentType = MEGUI_Control.InputContentType.IntegerNumber, resetValue = "2")]
-        public int count = 2;
+        [MEGUI_InputField(guiName = "Number of passengers", Tooltip = "A whole number. For tourists with no trait or names, an expression works too, e.g. Random(1, 4).", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "2")]
+        public string count = "2";
 
-        [MEGUI_Dropdown(guiName = "Passenger type", canBePinned = false, resetValue = "Tourist")]
+        [MEGUI_Dropdown(guiName = "Passenger type", canBePinned = false, Tooltip = "Tourist, Crew (they can fly), Applicant (in the Astronaut Complex's applicants) or Unowned.", resetValue = "Tourist")]
         public PassengerType kerbalType = PassengerType.Tourist;
 
         [MEGUI_Dropdown(guiName = "Trait", canBePinned = false, resetValue = "Any")]
@@ -228,6 +371,9 @@ namespace ContractBuilder.Nodes
 
         [MEGUI_InputField(guiName = "Names (optional)", Tooltip = "Separate several with commas. Empty = random names.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
         public string names = "";
+
+        [MEGUI_InputField(guiName = "Kerbals from a variable (optional)", Tooltip = "A Kerbal variable, or a list of Kerbals in Custom Config DATA, e.g. @/tourists. Its Kerbals are the passengers, instead of the number, trait and names above.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        public string kerbals = "";
 
         [MEGUI_Checkbox(guiName = "Remove them afterwards", Tooltip = "The passengers leave the roster when the contract ends.", resetValue = "true")]
         public bool removePassengers = true;
@@ -238,21 +384,51 @@ namespace ContractBuilder.Nodes
         public override void Save(ConfigNode node)
         {
             base.Save(node);
-            node.AddValue("count", Num.S(count));
+            node.AddValue("count", count ?? "");
             node.AddValue("kerbalType", kerbalType.ToString());
             node.AddValue("trait", trait.ToString());
             node.AddValue("names", names ?? "");
+            node.AddValue("kerbals", kerbals ?? "");
             node.AddValue("removePassengers", removePassengers);
         }
 
         public override void Load(ConfigNode node)
         {
             base.Load(node);
-            Num.Read(node, "count", ref count);
+            Num.ReadText(node, "count", ref count);
             node.TryGetEnum<PassengerType>("kerbalType", ref kerbalType, PassengerType.Tourist);
             node.TryGetEnum<KerbalTrait>("trait", ref trait, KerbalTrait.Any);
             Num.ReadText(node, "names", ref names);
+            Num.ReadText(node, "kerbals", ref kerbals);
             node.TryGetValue("removePassengers", ref removePassengers);
+        }
+    }
+
+    /// <summary>Contract Configurator's RecoverKerbal for the passengers of a Carry Passengers node.</summary>
+    public class TestCBRecoverPassengers : ContractObjective
+    {
+        [MEGUI_NodeSelect(guiName = "Passengers of", Tooltip = "The Carry Passengers node whose passengers must be recovered.")]
+        public System.Guid passengersNode = System.Guid.Empty;
+
+        public override string GetNodeBodyParameterString(BaseAPField field)
+        {
+            if (field != null && field.name == "passengersNode") return "Passengers of: " + NodeLabels.Title(passengersNode);
+            return base.GetNodeBodyParameterString(field);
+        }
+
+        protected override string NodeTitle { get { return "Recover Passengers"; } }
+        public override string GetInfo() { return "The passengers of a Carry Passengers node are recovered at home (e.g. at the end of a tour)."; }
+
+        public override void Save(ConfigNode node)
+        {
+            base.Save(node);
+            node.AddValue("passengersNode", passengersNode.ToString());
+        }
+
+        public override void Load(ConfigNode node)
+        {
+            base.Load(node);
+            passengersNode = Num.ReadGuid(node, "passengersNode");
         }
     }
 
@@ -261,33 +437,37 @@ namespace ContractBuilder.Nodes
         [MEGUI_Dropdown(guiName = "Celestial body", canBePinned = false, SetDropDownItems = "BodyItems", resetValue = "Kerbin")]
         public string body = "Kerbin";
 
-        [MEGUI_Dropdown(guiName = "Orbit type", canBePinned = false, resetValue = "EQUATORIAL")]
+        [MEGUI_Dropdown(guiName = "Orbit type", canBePinned = false, Tooltip = "EQUATORIAL to RANDOM: Contract Configurator generates an orbit of that type for each offer. EXPRESSION: the orbit is worked out from the expression below.", resetValue = "EQUATORIAL")]
         public GeneratedOrbitType orbitType = GeneratedOrbitType.EQUATORIAL;
 
-        [MEGUI_InputField(guiName = "Altitude spread (0-1)", Tooltip = "How far the generated altitude can vary (Contract Configurator's altitudeFactor).", ContentType = MEGUI_Control.InputContentType.DecimalNumber, resetValue = "0.8")]
-        public float altitudeFactor = 0.8f;
+        [MEGUI_InputField(guiName = "Orbit (expression)", Tooltip = "A Contract Configurator expression that gives an orbit, e.g. @/relay.Orbit() for a vessel variable's orbit, or CreateOrbit([sma, eccentricity, inclination, LAN, argument of periapsis, mean anomaly, epoch], body).", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "")]
+        public string orbitExpression = "";
 
-        [MEGUI_InputField(guiName = "Inclination spread (0-1)", ContentType = MEGUI_Control.InputContentType.DecimalNumber, resetValue = "0.8")]
-        public float inclinationFactor = 0.8f;
+        [MEGUI_InputField(guiName = "Altitude spread (0-1)", Tooltip = "How far the generated altitude can vary (Contract Configurator's altitudeFactor). A number or an expression.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "0.8")]
+        public string altitudeFactor = "0.8";
 
-        [MEGUI_InputField(guiName = "Eccentricity", ContentType = MEGUI_Control.InputContentType.DecimalNumber, resetValue = "0")]
-        public float eccentricity = 0;
+        [MEGUI_InputField(guiName = "Inclination spread (0-1)", Tooltip = "How far the generated inclination can vary (Contract Configurator's inclinationFactor). A number or an expression.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "0.8")]
+        public string inclinationFactor = "0.8";
 
-        [MEGUI_InputField(guiName = "Allowed deviation (%)", ContentType = MEGUI_Control.InputContentType.DecimalNumber, resetValue = "10")]
-        public float deviationWindow = 10;
+        [MEGUI_InputField(guiName = "Eccentricity", Tooltip = "The generated orbit's eccentricity. A number or an expression.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "0")]
+        public string eccentricity = "0";
+
+        [MEGUI_InputField(guiName = "Allowed deviation (%)", Tooltip = "How far the vessel's orbit may be from the one it must reach. A number or an expression.", ContentType = MEGUI_Control.InputContentType.Standard, resetValue = "10")]
+        public string deviationWindow = "10";
 
         protected override string NodeTitle { get { return "Reach Generated Orbit"; } }
-        public override string GetInfo() { return "Contract Configurator generates an orbit of a type (equatorial, polar, Molniya...) for each contract offer; the vessel must reach it."; }
+        public override string GetInfo() { return "Contract Configurator generates an orbit of a type (equatorial, polar, Molniya...) for each contract offer, or works it out from an expression; the vessel must reach it."; }
 
         public override void Save(ConfigNode node)
         {
             base.Save(node);
             node.AddValue("body", body ?? "");
             node.AddValue("orbitType", orbitType.ToString());
-            node.AddValue("altitudeFactor", Num.S(altitudeFactor));
-            node.AddValue("inclinationFactor", Num.S(inclinationFactor));
-            node.AddValue("eccentricity", Num.S(eccentricity));
-            node.AddValue("deviationWindow", Num.S(deviationWindow));
+            node.AddValue("orbitExpression", orbitExpression ?? "");
+            node.AddValue("altitudeFactor", altitudeFactor ?? "");
+            node.AddValue("inclinationFactor", inclinationFactor ?? "");
+            node.AddValue("eccentricity", eccentricity ?? "");
+            node.AddValue("deviationWindow", deviationWindow ?? "");
         }
 
         public override void Load(ConfigNode node)
@@ -295,10 +475,21 @@ namespace ContractBuilder.Nodes
             base.Load(node);
             Num.ReadText(node, "body", ref body);
             node.TryGetEnum<GeneratedOrbitType>("orbitType", ref orbitType, GeneratedOrbitType.EQUATORIAL);
-            Num.Read(node, "altitudeFactor", ref altitudeFactor);
-            Num.Read(node, "inclinationFactor", ref inclinationFactor);
-            Num.Read(node, "eccentricity", ref eccentricity);
-            Num.Read(node, "deviationWindow", ref deviationWindow);
+            Num.ReadText(node, "orbitExpression", ref orbitExpression);
+            ReadNumberOrExpression(node, "altitudeFactor", ref altitudeFactor);
+            ReadNumberOrExpression(node, "inclinationFactor", ref inclinationFactor);
+            ReadNumberOrExpression(node, "eccentricity", ref eccentricity);
+            ReadNumberOrExpression(node, "deviationWindow", ref deviationWindow);
+        }
+
+        /// <summary>A number or an expression; numbers saved by older versions (e.g. 0.800000011920929) are tidied.</summary>
+        private static void ReadNumberOrExpression(ConfigNode node, string key, ref string value)
+        {
+            string s = node.GetValue(key);
+            if (s == null) return;
+            float f;
+            value = float.TryParse(s.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f)
+                ? f.ToString(System.Globalization.CultureInfo.InvariantCulture) : s;
         }
     }
 
@@ -348,8 +539,18 @@ namespace ContractBuilder.Nodes
         protected override string NodeTitle { get { return "At Least N"; } }
         public override string GetInfo() { return "At least N of the branches after this node must be completed, in any order."; }
 
-        public override void Save(ConfigNode node) { base.Save(node); node.AddValue("count", count); }
+        public override void Save(ConfigNode node) { base.Save(node); node.AddValue("count", Num.S(count)); }
         public override void Load(ConfigNode node) { base.Load(node); Num.Read(node, "count", ref count); }
+    }
+
+    /// <summary>
+    /// None Of: a rule, not a step. It counts as done straight away and fails the contract if any branch is
+    /// completed (CC: None).
+    /// </summary>
+    public class ActionCBNoneOf : LogicGroupEffect
+    {
+        protected override string NodeTitle { get { return "None Of"; } }
+        public override string GetInfo() { return "Fails the contract if any of the branches after this node is completed. The node they lead to follows straight away."; }
     }
 
     /// <summary>
@@ -364,7 +565,7 @@ namespace ContractBuilder.Nodes
         protected override string NodeTitle { get { return "At Most N"; } }
         public override string GetInfo() { return "Fails the contract if more than N of the branches after this node are completed. The node they lead to follows straight away."; }
 
-        public override void Save(ConfigNode node) { base.Save(node); node.AddValue("count", count); }
+        public override void Save(ConfigNode node) { base.Save(node); node.AddValue("count", Num.S(count)); }
         public override void Load(ConfigNode node) { base.Load(node); Num.Read(node, "count", ref count); }
     }
 }

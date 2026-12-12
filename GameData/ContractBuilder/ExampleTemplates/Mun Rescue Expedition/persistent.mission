@@ -1,6 +1,6 @@
 MISSION
 {
-	id = 6d40d8f9-9d30-4dc4-9ae9-f017758127b4
+	id = dae9f017-7581-47b4-a23e-510288545ebe
 	expansionVersion = 1.12.1
 	title = Mun Rescue Expedition
 	briefing = Jedmund Kerman's lander has failed somewhere within about 10 km of the crash site at 2 N, 25 E on the Mun. Launch a new lander with at most 2 crew (so there is a seat for Jedmund), a scientist and a drill. On the Mun, in any order: reach Jedmund and bring them aboard, take a surface sample at the science site, and drill 5 units of Ore. Then return to Kerbin and recover Jedmund. Planting a flag on the Mun earns a bonus. If Jedmund dies, the contract fails. Within 120 days. Shows off: random positions (Contract Variables), Use Variables on a spawned Kerbal and on Go To waypoints, a stranded Kerbal, All Of groups whose branches are chains, per-objective rewards, an optional objective, a failure condition, a counter, a mail message, requirements and a deadline. This is an example contract built in the Contract Builder; open it to see how it is put together, and save it to get your own copy (under My Contracts).
@@ -9,7 +9,7 @@ MISSION
 	hardIcon = False
 	difficulty = Intermediate
 	isBriefingSet = True
-	seed = 167869531
+	seed = 1318586083
 	flag = Squad/Flags/default
 	bannerMenu = default.png
 	bannerSuccess = default.png
@@ -17,8 +17,8 @@ MISSION
 	isScoreEnabled = False
 	maxScore = 0
 	steamPublishedFileId = 0
-	historyId = befe65f5-9d3c-4feb-a1a1-ea1595e7edad
-	activeNodeID = ccdeedb4-6c9a-4458-b20e-ba07d37fb9b1
+	historyId = 61a1ea15-95e7-4dad-9402-f8b46d40d8f9
+	activeNodeID = 56281c13-3cb6-42af-97fe-d38f4729b714
 	currentScore = 0
 	exportName = 
 	missionNameAtLastExport = 
@@ -1604,7 +1604,7 @@ MISSION
 		NODE
 		{
 			title = Start Node
-			id = ccdeedb4-6c9a-4458-b20e-ba07d37fb9b1
+			id = 56281c13-3cb6-42af-97fe-d38f4729b714
 			description = 
 			category = Start
 			showScreenMessage = False
@@ -1626,8 +1626,8 @@ MISSION
 			missionEndOptions = Success
 			TONODEIDS
 			{
-				nodeID = 180c212d-c2ad-4b7c-8a5f-b475454c9f12
-				nodeID = e2f076df-a980-4f91-8a19-8d584e0dc40c
+				nodeID = 0a5fb475-454c-4f12-b70f-e70a8e86e0a2
+				nodeID = 8a198d58-4e0d-440c-8ff1-d306fef36903
 			}
 			NODEBODY_PARAMETERS
 			{
@@ -1639,20 +1639,20 @@ MISSION
 			}
 			DOCKEDNODEIDS
 			{
-				nodeID = fa51b10c-2d91-4100-9cb5-ea7e6094c6eb
+				nodeID = ccdeedb4-6c9a-4458-b20e-ba07d37fb9b1
 			}
 		}
 		NODE
 		{
 			title = Contract Settings
-			id = fa51b10c-2d91-4100-9cb5-ea7e6094c6eb
+			id = ccdeedb4-6c9a-4458-b20e-ba07d37fb9b1
 			description = Rewards, penalties and offer settings
 			category = Contract
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = 0,0
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -1664,7 +1664,7 @@ MISSION
 			basicNodeSource = ContractSettings
 			basicNodeIconURL = funds
 			nodeColor = #7F7F7F
-			dockParentNodeID = ccdeedb4-6c9a-4458-b20e-ba07d37fb9b1
+			dockParentNodeID = 56281c13-3cb6-42af-97fe-d38f4729b714
 			missionEndOptions = Success
 			TESTGROUPS
 			{
@@ -1695,11 +1695,14 @@ MISSION
 					parametersDisplayedInSAP = autoAccept
 					parametersDisplayedInSAP = deadlineDays
 					parametersDisplayedInSAP = cancellable
+					parametersDisplayedInSAP = oneStepAtATime
 					parametersDisplayedInSAP = agent
 					parametersDisplayedInSAP = targetBody
 					parametersDisplayedInSAP = contractDescription
 					parametersDisplayedInSAP = genericTitle
 					parametersDisplayedInSAP = genericDescription
+					parametersDisplayedInSAP = subject
+					parametersDisplayedInSAP = topic
 					parametersDisplayedInSAP = synopsis
 					parametersDisplayedInSAP = completedMessage
 					parametersDisplayedInSAP = notes
@@ -1759,14 +1762,14 @@ MISSION
 		NODE
 		{
 			title = Contract Variable
-			id = a1352fa0-c2a2-4710-ae52-894894523378
+			id = fa51b10c-2d91-4100-9cb5-ea7e6094c6eb
 			description = A value picked when the contract is offered
 			category = Contract
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = -300,250
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -1798,10 +1801,18 @@ MISSION
 					parametersDisplayedInSAP = bodyPreset
 					parametersDisplayedInSAP = biomePreset
 					parametersDisplayedInSAP = biomeBody
+					parametersDisplayedInSAP = kerbalGender
+					parametersDisplayedInSAP = kerbalTrait
+					parametersDisplayedInSAP = vesselKind
+					parametersDisplayedInSAP = vesselSituation
+					parametersDisplayedInSAP = vesselBody
+					parametersDisplayedInSAP = vesselEmptySeats
+					parametersDisplayedInSAP = vesselFreePorts
 					parametersDisplayedInSAP = values
 					parametersDisplayedInSAP = min
 					parametersDisplayedInSAP = max
 					parametersDisplayedInSAP = expression
+					parametersDisplayedInSAP = scope
 					parametersDisplayedInSAP = uniqueness
 					parametersDisplayedInSAP = genericText
 					parametersDisplayedInSAP = requirementText
@@ -1844,14 +1855,14 @@ MISSION
 		NODE
 		{
 			title = Contract Variable
-			id = dad11d59-71ca-4467-b653-6486122bdcff
+			id = a1352fa0-c2a2-4710-ae52-894894523378
 			description = A value picked when the contract is offered
 			category = Contract
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = -300,400
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -1883,10 +1894,18 @@ MISSION
 					parametersDisplayedInSAP = bodyPreset
 					parametersDisplayedInSAP = biomePreset
 					parametersDisplayedInSAP = biomeBody
+					parametersDisplayedInSAP = kerbalGender
+					parametersDisplayedInSAP = kerbalTrait
+					parametersDisplayedInSAP = vesselKind
+					parametersDisplayedInSAP = vesselSituation
+					parametersDisplayedInSAP = vesselBody
+					parametersDisplayedInSAP = vesselEmptySeats
+					parametersDisplayedInSAP = vesselFreePorts
 					parametersDisplayedInSAP = values
 					parametersDisplayedInSAP = min
 					parametersDisplayedInSAP = max
 					parametersDisplayedInSAP = expression
+					parametersDisplayedInSAP = scope
 					parametersDisplayedInSAP = uniqueness
 					parametersDisplayedInSAP = genericText
 					parametersDisplayedInSAP = requirementText
@@ -1929,14 +1948,14 @@ MISSION
 		NODE
 		{
 			title = Contract Variable
-			id = 219d80e8-7ad0-4ab2-9c41-8f282a634fd2
+			id = dad11d59-71ca-4467-b653-6486122bdcff
 			description = A value picked when the contract is offered
 			category = Contract
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = -300,550
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -1968,10 +1987,18 @@ MISSION
 					parametersDisplayedInSAP = bodyPreset
 					parametersDisplayedInSAP = biomePreset
 					parametersDisplayedInSAP = biomeBody
+					parametersDisplayedInSAP = kerbalGender
+					parametersDisplayedInSAP = kerbalTrait
+					parametersDisplayedInSAP = vesselKind
+					parametersDisplayedInSAP = vesselSituation
+					parametersDisplayedInSAP = vesselBody
+					parametersDisplayedInSAP = vesselEmptySeats
+					parametersDisplayedInSAP = vesselFreePorts
 					parametersDisplayedInSAP = values
 					parametersDisplayedInSAP = min
 					parametersDisplayedInSAP = max
 					parametersDisplayedInSAP = expression
+					parametersDisplayedInSAP = scope
 					parametersDisplayedInSAP = uniqueness
 					parametersDisplayedInSAP = genericText
 					parametersDisplayedInSAP = requirementText
@@ -2014,14 +2041,14 @@ MISSION
 		NODE
 		{
 			title = Contract Variable
-			id = 8e86e0a2-3a31-4bb9-b740-b388db850734
+			id = 219d80e8-7ad0-4ab2-9c41-8f282a634fd2
 			description = A value picked when the contract is offered
 			category = Contract
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = -300,700
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -2053,10 +2080,18 @@ MISSION
 					parametersDisplayedInSAP = bodyPreset
 					parametersDisplayedInSAP = biomePreset
 					parametersDisplayedInSAP = biomeBody
+					parametersDisplayedInSAP = kerbalGender
+					parametersDisplayedInSAP = kerbalTrait
+					parametersDisplayedInSAP = vesselKind
+					parametersDisplayedInSAP = vesselSituation
+					parametersDisplayedInSAP = vesselBody
+					parametersDisplayedInSAP = vesselEmptySeats
+					parametersDisplayedInSAP = vesselFreePorts
 					parametersDisplayedInSAP = values
 					parametersDisplayedInSAP = min
 					parametersDisplayedInSAP = max
 					parametersDisplayedInSAP = expression
+					parametersDisplayedInSAP = scope
 					parametersDisplayedInSAP = uniqueness
 					parametersDisplayedInSAP = genericText
 					parametersDisplayedInSAP = requirementText
@@ -2099,7 +2134,7 @@ MISSION
 		NODE
 		{
 			title = Jedmund Stranded on the Mun
-			id = 180c212d-c2ad-4b7c-8a5f-b475454c9f12
+			id = 0a5fb475-454c-4f12-b70f-e70a8e86e0a2
 			description = Spawn a Kerbal
 			category = Spawnable
 			showScreenMessage = False
@@ -2123,13 +2158,13 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = ccdeedb4-6c9a-4458-b20e-ba07d37fb9b1
+					nodeID = 56281c13-3cb6-42af-97fe-d38f4729b714
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = 1deb5e8e-c8a5-4c37-b797-6c6f6aefab2c
+				nodeID = f7976c6f-6aef-4b2c-99ca-e8ef313ecdd8
 			}
 			TESTGROUPS
 			{
@@ -2153,7 +2188,7 @@ MISSION
 					kerbalName = Jedmund Kerman
 					kerbalType = Crew
 					isStranded = True
-					persistentId = 2997530890
+					persistentId = 1976309177
 					locationChoice = landed
 					LANDEDDATA
 					{
@@ -2199,20 +2234,20 @@ MISSION
 			}
 			DOCKEDNODEIDS
 			{
-				nodeID = d9cae8ef-313e-4dd8-bc53-c6b85624d871
+				nodeID = bc53c6b8-5624-4871-980c-212dc2addb7c
 			}
 		}
 		NODE
 		{
 			title = Use Variables
-			id = d9cae8ef-313e-4dd8-bc53-c6b85624d871
+			id = bc53c6b8-5624-4871-980c-212dc2addb7c
 			description = Make a node use variables
-			category = Contract
+			category = Utility
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = 250,150
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -2223,8 +2258,8 @@ MISSION
 			isLogicNode = True
 			basicNodeSource = UseVariables
 			basicNodeIconURL = dialog-message
-			nodeColor = #7F7F7F
-			dockParentNodeID = 180c212d-c2ad-4b7c-8a5f-b475454c9f12
+			nodeColor = #F68834
+			dockParentNodeID = 0a5fb475-454c-4f12-b70f-e70a8e86e0a2
 			missionEndOptions = Success
 			TESTGROUPS
 			{
@@ -2278,7 +2313,7 @@ MISSION
 		NODE
 		{
 			title = All Of
-			id = 1deb5e8e-c8a5-4c37-b797-6c6f6aefab2c
+			id = f7976c6f-6aef-4b2c-99ca-e8ef313ecdd8
 			description = Every branch, in any order, then continue
 			category = Utility
 			showScreenMessage = False
@@ -2302,17 +2337,17 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = 180c212d-c2ad-4b7c-8a5f-b475454c9f12
+					nodeID = 0a5fb475-454c-4f12-b70f-e70a8e86e0a2
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = 4f58c62d-b1f0-4879-b5c3-56b52dd330bc
-				nodeID = 5d4db1ec-7436-4433-9095-b6c5a9a4818c
-				nodeID = f8801fc6-2899-4f52-8235-80785987c376
-				nodeID = 2378a32e-b10e-4f27-b90a-04e9683bf06c
-				nodeID = a71f9ccd-fd0e-49f9-9211-61bcbd8bf8f0
+				nodeID = 35c356b5-2dd3-40bc-9deb-5e8ec8a5dc37
+				nodeID = d095b6c5-a9a4-418c-8f58-c62db1f00879
+				nodeID = 42358078-5987-4376-9d4d-b1ec74364433
+				nodeID = 790a04e9-683b-406c-b880-1fc62899ff52
+				nodeID = 921161bc-bd8b-48f0-a378-a32eb10ecf27
 			}
 			TESTGROUPS
 			{
@@ -2347,7 +2382,7 @@ MISSION
 		NODE
 		{
 			title = New Vessel
-			id = 4f58c62d-b1f0-4879-b5c3-56b52dd330bc
+			id = 35c356b5-2dd3-40bc-9deb-5e8ec8a5dc37
 			description = The vessel must be newly launched
 			category = Vessel
 			showScreenMessage = False
@@ -2371,13 +2406,13 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = 1deb5e8e-c8a5-4c37-b797-6c6f6aefab2c
+					nodeID = f7976c6f-6aef-4b2c-99ca-e8ef313ecdd8
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = b417bf1e-9503-4803-a46e-fd69b19321f9
+				nodeID = a46efd69-b193-41f9-a71f-9ccdfd0e29f9
 			}
 			TESTGROUPS
 			{
@@ -2405,7 +2440,7 @@ MISSION
 		NODE
 		{
 			title = At Least 3 Seats
-			id = 5d4db1ec-7436-4433-9095-b6c5a9a4818c
+			id = d095b6c5-a9a4-418c-8f58-c62db1f00879
 			description = Check a vessel's crew seats
 			category = Vessel
 			showScreenMessage = False
@@ -2429,13 +2464,13 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = 1deb5e8e-c8a5-4c37-b797-6c6f6aefab2c
+					nodeID = f7976c6f-6aef-4b2c-99ca-e8ef313ecdd8
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = b417bf1e-9503-4803-a46e-fd69b19321f9
+				nodeID = a46efd69-b193-41f9-a71f-9ccdfd0e29f9
 			}
 			TESTGROUPS
 			{
@@ -2472,7 +2507,7 @@ MISSION
 		NODE
 		{
 			title = At Most 2 Crew (a Seat for Jedmund)
-			id = f8801fc6-2899-4f52-8235-80785987c376
+			id = 42358078-5987-4376-9d4d-b1ec74364433
 			description = Check the crew's traits and experience
 			category = Kerbal
 			showScreenMessage = False
@@ -2496,13 +2531,13 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = 1deb5e8e-c8a5-4c37-b797-6c6f6aefab2c
+					nodeID = f7976c6f-6aef-4b2c-99ca-e8ef313ecdd8
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = b417bf1e-9503-4803-a46e-fd69b19321f9
+				nodeID = a46efd69-b193-41f9-a71f-9ccdfd0e29f9
 			}
 			TESTGROUPS
 			{
@@ -2518,6 +2553,8 @@ MISSION
 						parametersDisplayedInSAP = maxExperience
 						parametersDisplayedInSAP = minCount
 						parametersDisplayedInSAP = maxCount
+						parametersDisplayedInSAP = kerbals
+						parametersDisplayedInSAP = excludeKerbals
 						parametersDisplayedInSAP = vesselID
 						vesselID = 0
 						trait = Any
@@ -2550,7 +2587,7 @@ MISSION
 		NODE
 		{
 			title = A Scientist Aboard
-			id = 2378a32e-b10e-4f27-b90a-04e9683bf06c
+			id = 790a04e9-683b-406c-b880-1fc62899ff52
 			description = Check the crew's traits and experience
 			category = Kerbal
 			showScreenMessage = False
@@ -2574,13 +2611,13 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = 1deb5e8e-c8a5-4c37-b797-6c6f6aefab2c
+					nodeID = f7976c6f-6aef-4b2c-99ca-e8ef313ecdd8
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = b417bf1e-9503-4803-a46e-fd69b19321f9
+				nodeID = a46efd69-b193-41f9-a71f-9ccdfd0e29f9
 			}
 			TESTGROUPS
 			{
@@ -2596,6 +2633,8 @@ MISSION
 						parametersDisplayedInSAP = maxExperience
 						parametersDisplayedInSAP = minCount
 						parametersDisplayedInSAP = maxCount
+						parametersDisplayedInSAP = kerbals
+						parametersDisplayedInSAP = excludeKerbals
 						parametersDisplayedInSAP = vesselID
 						vesselID = 0
 						trait = Scientist
@@ -2628,7 +2667,7 @@ MISSION
 		NODE
 		{
 			title = A Drill
-			id = a71f9ccd-fd0e-49f9-9211-61bcbd8bf8f0
+			id = 921161bc-bd8b-48f0-a378-a32eb10ecf27
 			description = Check the vessel's parts
 			category = Vessel
 			showScreenMessage = False
@@ -2652,13 +2691,13 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = 1deb5e8e-c8a5-4c37-b797-6c6f6aefab2c
+					nodeID = f7976c6f-6aef-4b2c-99ca-e8ef313ecdd8
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = b417bf1e-9503-4803-a46e-fd69b19321f9
+				nodeID = a46efd69-b193-41f9-a71f-9ccdfd0e29f9
 			}
 			TESTGROUPS
 			{
@@ -2704,7 +2743,7 @@ MISSION
 		NODE
 		{
 			title = Land on the Mun
-			id = b417bf1e-9503-4803-a46e-fd69b19321f9
+			id = a46efd69-b193-41f9-a71f-9ccdfd0e29f9
 			description = Check a vessel has landed
 			category = Location
 			showScreenMessage = False
@@ -2728,33 +2767,33 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = 4f58c62d-b1f0-4879-b5c3-56b52dd330bc
+					nodeID = 35c356b5-2dd3-40bc-9deb-5e8ec8a5dc37
 					connectorColor = #FFFFFF
 				}
 				FROMNODE
 				{
-					nodeID = 5d4db1ec-7436-4433-9095-b6c5a9a4818c
+					nodeID = d095b6c5-a9a4-418c-8f58-c62db1f00879
 					connectorColor = #FFFFFF
 				}
 				FROMNODE
 				{
-					nodeID = f8801fc6-2899-4f52-8235-80785987c376
+					nodeID = 42358078-5987-4376-9d4d-b1ec74364433
 					connectorColor = #FFFFFF
 				}
 				FROMNODE
 				{
-					nodeID = 2378a32e-b10e-4f27-b90a-04e9683bf06c
+					nodeID = 790a04e9-683b-406c-b880-1fc62899ff52
 					connectorColor = #FFFFFF
 				}
 				FROMNODE
 				{
-					nodeID = a71f9ccd-fd0e-49f9-9211-61bcbd8bf8f0
+					nodeID = 921161bc-bd8b-48f0-a378-a32eb10ecf27
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = 964b95ce-48d5-4253-99c5-31cdb7adab28
+				nodeID = 99c531cd-b7ad-4b28-b417-bf1e95033803
 			}
 			TESTGROUPS
 			{
@@ -2809,7 +2848,7 @@ MISSION
 		NODE
 		{
 			title = All Of
-			id = 964b95ce-48d5-4253-99c5-31cdb7adab28
+			id = 99c531cd-b7ad-4b28-b417-bf1e95033803
 			description = Every branch, in any order, then continue
 			category = Utility
 			showScreenMessage = False
@@ -2833,15 +2872,15 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = b417bf1e-9503-4803-a46e-fd69b19321f9
+					nodeID = a46efd69-b193-41f9-a71f-9ccdfd0e29f9
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = 8d1cd8b9-eb5a-416d-aed6-6f0d5f228ab9
-				nodeID = 3e65a570-8abd-4a19-a657-c37ab9754d65
-				nodeID = b2d7a800-ba33-4b42-990c-928ae571837f
+				nodeID = aed66f0d-5f22-4ab9-964b-95ce48d5c253
+				nodeID = a657c37a-b975-4d65-8a0b-ec013fc6f8b0
+				nodeID = 990c928a-e571-437f-9605-2bac97ccedfd
 			}
 			TESTGROUPS
 			{
@@ -2876,7 +2915,7 @@ MISSION
 		NODE
 		{
 			title = Reach Jedmund
-			id = 8d1cd8b9-eb5a-416d-aed6-6f0d5f228ab9
+			id = aed66f0d-5f22-4ab9-964b-95ce48d5c253
 			description = Check a vessel has gone to a location
 			category = Location
 			showScreenMessage = False
@@ -2900,13 +2939,13 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = 964b95ce-48d5-4253-99c5-31cdb7adab28
+					nodeID = 99c531cd-b7ad-4b28-b417-bf1e95033803
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = ca0bec01-3fc6-48b0-a6fd-ad43f7961fc9
+				nodeID = 26fdad43-f796-4fc9-80fb-160c43bdd0df
 			}
 			TESTGROUPS
 			{
@@ -2945,21 +2984,21 @@ MISSION
 			}
 			DOCKEDNODEIDS
 			{
-				nodeID = ca03426c-eff5-4eb9-b759-2f42c8dd31c7
-				nodeID = 40fb160c-43bd-40df-8022-d1202164d106
+				nodeID = f7592f42-c8dd-41c7-8d1c-d8b9eb5af16d
+				nodeID = 8022d120-2164-4106-8a03-426ceff5eeb9
 			}
 		}
 		NODE
 		{
 			title = Use Variables
-			id = ca03426c-eff5-4eb9-b759-2f42c8dd31c7
+			id = f7592f42-c8dd-41c7-8d1c-d8b9eb5af16d
 			description = Make a node use variables
-			category = Contract
+			category = Utility
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = 1500,-450
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -2970,8 +3009,8 @@ MISSION
 			isLogicNode = True
 			basicNodeSource = UseVariables
 			basicNodeIconURL = dialog-message
-			nodeColor = #7F7F7F
-			dockParentNodeID = 8d1cd8b9-eb5a-416d-aed6-6f0d5f228ab9
+			nodeColor = #F68834
+			dockParentNodeID = aed66f0d-5f22-4ab9-964b-95ce48d5c253
 			missionEndOptions = Success
 			TESTGROUPS
 			{
@@ -3025,14 +3064,14 @@ MISSION
 		NODE
 		{
 			title = Objective Options
-			id = 40fb160c-43bd-40df-8022-d1202164d106
+			id = 8022d120-2164-4106-8a03-426ceff5eeb9
 			description = Text, rewards and flags for one objective
-			category = Contract
+			category = Utility
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = 1650,-450
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -3043,8 +3082,8 @@ MISSION
 			isLogicNode = True
 			basicNodeSource = ObjectiveOptions
 			basicNodeIconURL = dialog-message
-			nodeColor = #7F7F7F
-			dockParentNodeID = 8d1cd8b9-eb5a-416d-aed6-6f0d5f228ab9
+			nodeColor = #F68834
+			dockParentNodeID = aed66f0d-5f22-4ab9-964b-95ce48d5c253
 			missionEndOptions = Success
 			TESTGROUPS
 			{
@@ -3072,6 +3111,13 @@ MISSION
 					parametersDisplayedInSAP = hideChildren
 					parametersDisplayedInSAP = lockWhenComplete
 					parametersDisplayedInSAP = completeInSequence
+					parametersDisplayedInSAP = hideVesselName
+					parametersDisplayedInSAP = dockedActionsWhen
+					parametersDisplayedInSAP = hiddenUntilNext
+					parametersDisplayedInSAP = invert
+					parametersDisplayedInSAP = timerWaitText
+					parametersDisplayedInSAP = timerCountingText
+					parametersDisplayedInSAP = timerDoneText
 					restartOnSceneLoad = False
 					isRunning = False
 					objectiveTitle = 
@@ -3111,7 +3157,7 @@ MISSION
 		NODE
 		{
 			title = Jedmund Aboard (3 Crew)
-			id = ca0bec01-3fc6-48b0-a6fd-ad43f7961fc9
+			id = 26fdad43-f796-4fc9-80fb-160c43bdd0df
 			description = Check the crew's traits and experience
 			category = Kerbal
 			showScreenMessage = False
@@ -3135,13 +3181,13 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = 8d1cd8b9-eb5a-416d-aed6-6f0d5f228ab9
+					nodeID = aed66f0d-5f22-4ab9-964b-95ce48d5c253
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = 4d67c268-fc88-4d38-acf6-1d8fe20004e0
+				nodeID = ecf61d8f-e200-44e0-b2d7-a800ba33db42
 			}
 			TESTGROUPS
 			{
@@ -3157,6 +3203,8 @@ MISSION
 						parametersDisplayedInSAP = maxExperience
 						parametersDisplayedInSAP = minCount
 						parametersDisplayedInSAP = maxCount
+						parametersDisplayedInSAP = kerbals
+						parametersDisplayedInSAP = excludeKerbals
 						parametersDisplayedInSAP = vesselID
 						vesselID = 0
 						trait = Any
@@ -3189,7 +3237,7 @@ MISSION
 		NODE
 		{
 			title = Reach the Science Site
-			id = 3e65a570-8abd-4a19-a657-c37ab9754d65
+			id = a657c37a-b975-4d65-8a0b-ec013fc6f8b0
 			description = Check a vessel has gone to a location
 			category = Location
 			showScreenMessage = False
@@ -3213,13 +3261,13 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = 964b95ce-48d5-4253-99c5-31cdb7adab28
+					nodeID = 99c531cd-b7ad-4b28-b417-bf1e95033803
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = a25a36fe-efcf-4e33-ada5-68647058b268
+				nodeID = 6da56864-7058-4268-b012-4e9b89017b62
 			}
 			TESTGROUPS
 			{
@@ -3258,20 +3306,20 @@ MISSION
 			}
 			DOCKEDNODEIDS
 			{
-				nodeID = 70124e9b-8901-4b62-8836-3bd22fbf831f
+				nodeID = c8363bd2-2fbf-431f-be65-a5708abd7a19
 			}
 		}
 		NODE
 		{
 			title = Use Variables
-			id = 70124e9b-8901-4b62-8836-3bd22fbf831f
+			id = c8363bd2-2fbf-431f-be65-a5708abd7a19
 			description = Make a node use variables
-			category = Contract
+			category = Utility
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = 1500,150
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -3282,8 +3330,8 @@ MISSION
 			isLogicNode = True
 			basicNodeSource = UseVariables
 			basicNodeIconURL = dialog-message
-			nodeColor = #7F7F7F
-			dockParentNodeID = 3e65a570-8abd-4a19-a657-c37ab9754d65
+			nodeColor = #F68834
+			dockParentNodeID = a657c37a-b975-4d65-8a0b-ec013fc6f8b0
 			missionEndOptions = Success
 			TESTGROUPS
 			{
@@ -3337,8 +3385,8 @@ MISSION
 		NODE
 		{
 			title = Take a Surface Sample
-			id = a25a36fe-efcf-4e33-ada5-68647058b268
-			description = Check science experiment results
+			id = 6da56864-7058-4268-b012-4e9b89017b62
+			description = Run an experiment, optionally bring it home
 			category = ResourcesAndScience
 			showScreenMessage = False
 			msgTime = 5
@@ -3353,7 +3401,7 @@ MISSION
 			activateOnceOnly = True
 			activatedUT = 0
 			isLogicNode = False
-			basicNodeSource = ScienceExperiment
+			basicNodeSource = CollectScience
 			basicNodeIconURL = science-experiment
 			nodeColor = #C3F948
 			missionEndOptions = Success
@@ -3361,13 +3409,13 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = 3e65a570-8abd-4a19-a657-c37ab9754d65
+					nodeID = a657c37a-b975-4d65-8a0b-ec013fc6f8b0
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = 4d67c268-fc88-4d38-acf6-1d8fe20004e0
+				nodeID = ecf61d8f-e200-44e0-b2d7-a800ba33db42
 			}
 			TESTGROUPS
 			{
@@ -3376,20 +3424,20 @@ MISSION
 					title = 
 					TESTMODULE
 					{
-						name = TestScienceExperiment
+						name = TestCBCollectScience
 						title = Take a Surface Sample
-						parametersDisplayedInSAP = experimentID
-						parametersDisplayedInSAP = experimentSituation
-						parametersDisplayedInSAP = DeployorReceived
-						experimentID = surfaceSample
-						experimentSituation = SrfLanded
-						testsSuccessful = False
-						DeployorReceived = Received
-						BIOMEDATA
-						{
-							bodyName = Mun
-							biomeName = 
-						}
+						parametersDisplayedInSAP = experiment
+						parametersDisplayedInSAP = body
+						parametersDisplayedInSAP = biome
+						parametersDisplayedInSAP = situation
+						parametersDisplayedInSAP = location
+						parametersDisplayedInSAP = data
+						experiment = surfaceSample
+						body = Mun
+						biome = 
+						situation = SrfLanded
+						location = Any
+						data = RecoverOrTransmit
 					}
 				}
 			}
@@ -3397,36 +3445,36 @@ MISSION
 			{
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = experimentID
+					module = TestCBCollectScience
+					parameter = experiment
 				}
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = experimentSituation
+					module = TestCBCollectScience
+					parameter = body
 				}
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = DeployorReceived
+					module = TestCBCollectScience
+					parameter = data
 				}
 			}
 			DOCKEDNODEIDS
 			{
-				nodeID = 56052bac-97cc-4dfd-9f71-2c260bab7070
+				nodeID = 9f712c26-0bab-4070-a25a-36feefcf0e33
 			}
 		}
 		NODE
 		{
 			title = Objective Options
-			id = 56052bac-97cc-4dfd-9f71-2c260bab7070
+			id = 9f712c26-0bab-4070-a25a-36feefcf0e33
 			description = Text, rewards and flags for one objective
-			category = Contract
+			category = Utility
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = 1900,150
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -3437,8 +3485,8 @@ MISSION
 			isLogicNode = True
 			basicNodeSource = ObjectiveOptions
 			basicNodeIconURL = dialog-message
-			nodeColor = #7F7F7F
-			dockParentNodeID = a25a36fe-efcf-4e33-ada5-68647058b268
+			nodeColor = #F68834
+			dockParentNodeID = 6da56864-7058-4268-b012-4e9b89017b62
 			missionEndOptions = Success
 			TESTGROUPS
 			{
@@ -3466,6 +3514,13 @@ MISSION
 					parametersDisplayedInSAP = hideChildren
 					parametersDisplayedInSAP = lockWhenComplete
 					parametersDisplayedInSAP = completeInSequence
+					parametersDisplayedInSAP = hideVesselName
+					parametersDisplayedInSAP = dockedActionsWhen
+					parametersDisplayedInSAP = hiddenUntilNext
+					parametersDisplayedInSAP = invert
+					parametersDisplayedInSAP = timerWaitText
+					parametersDisplayedInSAP = timerCountingText
+					parametersDisplayedInSAP = timerDoneText
 					restartOnSceneLoad = False
 					isRunning = False
 					objectiveTitle = 
@@ -3505,7 +3560,7 @@ MISSION
 		NODE
 		{
 			title = Drill 5 Units of Ore
-			id = b2d7a800-ba33-4b42-990c-928ae571837f
+			id = 990c928a-e571-437f-9605-2bac97ccedfd
 			description = Check a resource on board
 			category = ResourcesAndScience
 			showScreenMessage = False
@@ -3529,13 +3584,13 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = 964b95ce-48d5-4253-99c5-31cdb7adab28
+					nodeID = 99c531cd-b7ad-4b28-b417-bf1e95033803
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = 4d67c268-fc88-4d38-acf6-1d8fe20004e0
+				nodeID = ecf61d8f-e200-44e0-b2d7-a800ba33db42
 			}
 			TESTGROUPS
 			{
@@ -3581,7 +3636,7 @@ MISSION
 		NODE
 		{
 			title = Return to Kerbin
-			id = 4d67c268-fc88-4d38-acf6-1d8fe20004e0
+			id = ecf61d8f-e200-44e0-b2d7-a800ba33db42
 			description = Bring the vessel back to Kerbin
 			category = Location
 			showScreenMessage = False
@@ -3605,23 +3660,23 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = ca0bec01-3fc6-48b0-a6fd-ad43f7961fc9
+					nodeID = 26fdad43-f796-4fc9-80fb-160c43bdd0df
 					connectorColor = #FFFFFF
 				}
 				FROMNODE
 				{
-					nodeID = a25a36fe-efcf-4e33-ada5-68647058b268
+					nodeID = 6da56864-7058-4268-b012-4e9b89017b62
 					connectorColor = #FFFFFF
 				}
 				FROMNODE
 				{
-					nodeID = b2d7a800-ba33-4b42-990c-928ae571837f
+					nodeID = 990c928a-e571-437f-9605-2bac97ccedfd
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = efc9f134-e7f7-481a-a4c5-56bd7040360b
+				nodeID = 64c556bd-7040-460b-8d67-c268fc88bd38
 			}
 			TESTGROUPS
 			{
@@ -3649,7 +3704,7 @@ MISSION
 		NODE
 		{
 			title = Recover Jedmund on Kerbin
-			id = efc9f134-e7f7-481a-a4c5-56bd7040360b
+			id = 64c556bd-7040-460b-8d67-c268fc88bd38
 			description = Check for a Kerbal recovered at home
 			category = Kerbal
 			showScreenMessage = False
@@ -3673,13 +3728,13 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = 4d67c268-fc88-4d38-acf6-1d8fe20004e0
+					nodeID = ecf61d8f-e200-44e0-b2d7-a800ba33db42
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = f711ca91-d2ab-4072-9ee6-ea91c43a691b
+				nodeID = 1ee6ea91-c43a-491b-afc9-f134e7f7b81a
 			}
 			TESTGROUPS
 			{
@@ -3707,7 +3762,7 @@ MISSION
 		NODE
 		{
 			title = Change Counter
-			id = f711ca91-d2ab-4072-9ee6-ea91c43a691b
+			id = 1ee6ea91-c43a-491b-afc9-f134e7f7b81a
 			description = Change a counter kept between contracts
 			category = Utility
 			showScreenMessage = False
@@ -3731,13 +3786,13 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = efc9f134-e7f7-481a-a4c5-56bd7040360b
+					nodeID = 64c556bd-7040-460b-8d67-c268fc88bd38
 					connectorColor = #FFFFFF
 				}
 			}
 			TONODEIDS
 			{
-				nodeID = c1492366-cfbe-46bd-845b-761fd83aaa11
+				nodeID = 045b761f-d83a-4a11-b711-ca91d2abe072
 			}
 			TESTGROUPS
 			{
@@ -3755,6 +3810,7 @@ MISSION
 					parametersDisplayedInSAP = counterName
 					parametersDisplayedInSAP = operation
 					parametersDisplayedInSAP = amount
+					parametersDisplayedInSAP = when
 					restartOnSceneLoad = False
 					isRunning = False
 					counterName = munRescues
@@ -3784,7 +3840,7 @@ MISSION
 		NODE
 		{
 			title = Message Inbox
-			id = c1492366-cfbe-46bd-845b-761fd83aaa11
+			id = 045b761f-d83a-4a11-b711-ca91d2abe072
 			description = Send a message to the inbox
 			category = Utility
 			showScreenMessage = False
@@ -3808,7 +3864,7 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = f711ca91-d2ab-4072-9ee6-ea91c43a691b
+					nodeID = 1ee6ea91-c43a-491b-afc9-f134e7f7b81a
 					connectorColor = #FFFFFF
 				}
 			}
@@ -3845,7 +3901,7 @@ MISSION
 		NODE
 		{
 			title = Bonus: Plant a Flag on the Mun
-			id = 06590a64-175e-49be-8564-fcb29eabf688
+			id = c564fcb2-9eab-4688-8149-2366cfbe06bd
 			description = Check a flag planted
 			category = Location
 			showScreenMessage = False
@@ -3906,20 +3962,20 @@ MISSION
 			}
 			DOCKEDNODEIDS
 			{
-				nodeID = 0ff1d306-fef3-4903-8e59-73ebdeb5cbb6
+				nodeID = 0e5973eb-deb5-4bb6-8659-0a64175e29be
 			}
 		}
 		NODE
 		{
 			title = Objective Options
-			id = 0ff1d306-fef3-4903-8e59-73ebdeb5cbb6
+			id = 0e5973eb-deb5-4bb6-8659-0a64175e29be
 			description = Text, rewards and flags for one objective
-			category = Contract
+			category = Utility
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = 1250,650
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -3930,8 +3986,8 @@ MISSION
 			isLogicNode = True
 			basicNodeSource = ObjectiveOptions
 			basicNodeIconURL = dialog-message
-			nodeColor = #7F7F7F
-			dockParentNodeID = 06590a64-175e-49be-8564-fcb29eabf688
+			nodeColor = #F68834
+			dockParentNodeID = c564fcb2-9eab-4688-8149-2366cfbe06bd
 			missionEndOptions = Success
 			TESTGROUPS
 			{
@@ -3959,6 +4015,13 @@ MISSION
 					parametersDisplayedInSAP = hideChildren
 					parametersDisplayedInSAP = lockWhenComplete
 					parametersDisplayedInSAP = completeInSequence
+					parametersDisplayedInSAP = hideVesselName
+					parametersDisplayedInSAP = dockedActionsWhen
+					parametersDisplayedInSAP = hiddenUntilNext
+					parametersDisplayedInSAP = invert
+					parametersDisplayedInSAP = timerWaitText
+					parametersDisplayedInSAP = timerCountingText
+					parametersDisplayedInSAP = timerDoneText
 					restartOnSceneLoad = False
 					isRunning = False
 					objectiveTitle = 
@@ -3998,7 +4061,7 @@ MISSION
 		NODE
 		{
 			title = Jedmund Killed
-			id = e2f076df-a980-4f91-8a19-8d584e0dc40c
+			id = 8a198d58-4e0d-440c-8ff1-d306fef36903
 			description = Check if a kerbal has been killed
 			category = Kerbal
 			showScreenMessage = False
@@ -4022,7 +4085,7 @@ MISSION
 			{
 				FROMNODE
 				{
-					nodeID = ccdeedb4-6c9a-4458-b20e-ba07d37fb9b1
+					nodeID = 56281c13-3cb6-42af-97fe-d38f4729b714
 					connectorColor = #FFFFFF
 				}
 			}
@@ -4052,14 +4115,14 @@ MISSION
 		NODE
 		{
 			title = Requires: Body Milestone
-			id = cb7f89f1-7fbc-4e2d-b016-04fd1a79900e
+			id = 301604fd-1a79-400e-a2f0-76dfa9802f91
 			description = Offer only after a milestone at a body
 			category = Contract
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = 0,850
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -4120,14 +4183,14 @@ MISSION
 		NODE
 		{
 			title = Requires: Facility Level
-			id = a23e5102-8854-4ebe-b78f-e119d72f1c82
+			id = b78fe119-d72f-4c82-8b7f-89f17fbc7e2d
 			description = Offer only within a KSC facility level range
 			category = Contract
 			showScreenMessage = False
 			msgTime = 5
 			editorPosition = 0,1000
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False

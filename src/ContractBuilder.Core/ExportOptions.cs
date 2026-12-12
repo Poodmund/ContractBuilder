@@ -11,7 +11,7 @@ namespace ContractBuilder.Core
         /// The GameData-relative folder exported contracts are written to. Used to build
         /// craftURL paths for spawned vessels.
         /// </summary>
-        public string GameDataFolder = "ContractBuilder/Contracts";
+        public string GameDataFolder = ContractNodes.DefaultExportFolder;
 
         /// <summary>False (default) = one-off contract (maxCompletions = 1). True = repeatable.</summary>
         public bool Repeatable = false;
@@ -23,6 +23,12 @@ namespace ContractBuilder.Core
         public double AdvanceFunds = 0;
         public double FailureFunds = 0;
         public double FailureReputation = 0;
+
+        /// <summary>
+        /// Rewards given as a variable or expression instead of a number, by Contract Configurator key
+        /// (rewardFunds...). Replaced (never changed in place) so clones don't share changes.
+        /// </summary>
+        public Dictionary<string, string> RewardExpressions = new Dictionary<string, string>();
 
         /// <summary>Days the contract stays in Mission Control before expiring (0 = CC default).</summary>
         public double MinExpiry = 0;
@@ -47,11 +53,18 @@ namespace ContractBuilder.Core
         public bool Cancellable = true;
         public bool AutoAccept = false;
 
+        /// <summary>In every chain, each step stays hidden until it's the next one (Sequence hiddenParameter).</summary>
+        public bool OneStepAtATime = false;
+
         /// <summary>Optional contract-level celestial body.</summary>
         public string TargetBody = null;
 
         /// <summary>Text overrides; null = generated from the mission (description: its briefing).</summary>
         public string Description = null;
+
+        /// <summary>Topic and subject for the story Contract Configurator generates when there's no description.</summary>
+        public string Topic = null;
+        public string Subject = null;
         public string Synopsis = null;
         public string CompletedMessage = null;
         public string Notes = null;

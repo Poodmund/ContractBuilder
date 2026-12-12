@@ -1,15 +1,15 @@
 MISSION
 {
-	id = 2051732d-160d-4f77-96ef-eb36a4f075f0
+	id = 451215dd-131d-4d44-8721-4f0ff19a3821
 	expansionVersion = 1.12.1
 	title = Biome Field Report: @/site
-	briefing = Land in @/site on Kerbin and send back or recover a crew report. Contract Configurator picks a Kerbin biome that still has science left (a Biome variable); the Science Experiment objective uses it through a docked Use Variables node. Repeatable. This is an example contract built in the Contract Builder; open it to see how it is put together, and save it to get your own copy (under My Contracts).
+	briefing = Land in @/site on Kerbin and send back or recover a crew report. Contract Configurator picks a Kerbin biome that still has science left (a Biome variable); the Collect Science objective's Biome is set to that variable. Repeatable. This is an example contract built in the Contract Builder; open it to see how it is put together, and save it to get your own copy (under My Contracts).
 	author = Contract Builder
 	modsBriefing = 
 	hardIcon = False
 	difficulty = Intermediate
 	isBriefingSet = True
-	seed = 1054922531
+	seed = 1383611129
 	flag = Squad/Flags/default
 	bannerMenu = default.png
 	bannerSuccess = default.png
@@ -17,7 +17,7 @@ MISSION
 	isScoreEnabled = False
 	maxScore = 0
 	steamPublishedFileId = 0
-	historyId = 7b997ffd-9ded-4f19-8c12-1f7e840168ce
+	historyId = 7dc1ae44-2051-432d-960d-2f77d6efeb36
 	activeNodeID = 39a7db90-db7f-426d-8972-981ce1db7c72
 	currentScore = 0
 	exportName = 
@@ -1413,7 +1413,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,0
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -1456,11 +1456,14 @@ MISSION
 					parametersDisplayedInSAP = autoAccept
 					parametersDisplayedInSAP = deadlineDays
 					parametersDisplayedInSAP = cancellable
+					parametersDisplayedInSAP = oneStepAtATime
 					parametersDisplayedInSAP = agent
 					parametersDisplayedInSAP = targetBody
 					parametersDisplayedInSAP = contractDescription
 					parametersDisplayedInSAP = genericTitle
 					parametersDisplayedInSAP = genericDescription
+					parametersDisplayedInSAP = subject
+					parametersDisplayedInSAP = topic
 					parametersDisplayedInSAP = synopsis
 					parametersDisplayedInSAP = completedMessage
 					parametersDisplayedInSAP = notes
@@ -1527,7 +1530,7 @@ MISSION
 			msgTime = 5
 			editorPosition = 0,250
 			isStartNode = False
-			isEndNode = True
+			isEndNode = False
 			message = 
 			dockedIndex = 0
 			isObjective = False
@@ -1559,10 +1562,18 @@ MISSION
 					parametersDisplayedInSAP = bodyPreset
 					parametersDisplayedInSAP = biomePreset
 					parametersDisplayedInSAP = biomeBody
+					parametersDisplayedInSAP = kerbalGender
+					parametersDisplayedInSAP = kerbalTrait
+					parametersDisplayedInSAP = vesselKind
+					parametersDisplayedInSAP = vesselSituation
+					parametersDisplayedInSAP = vesselBody
+					parametersDisplayedInSAP = vesselEmptySeats
+					parametersDisplayedInSAP = vesselFreePorts
 					parametersDisplayedInSAP = values
 					parametersDisplayedInSAP = min
 					parametersDisplayedInSAP = max
 					parametersDisplayedInSAP = expression
+					parametersDisplayedInSAP = scope
 					parametersDisplayedInSAP = uniqueness
 					parametersDisplayedInSAP = genericText
 					parametersDisplayedInSAP = requirementText
@@ -1606,7 +1617,7 @@ MISSION
 		{
 			title = Crew Report from @/site
 			id = ac85a130-cd5f-4a1b-8bbd-8f9e899c4ddf
-			description = Check science experiment results
+			description = Run an experiment, optionally bring it home
 			category = ResourcesAndScience
 			showScreenMessage = False
 			msgTime = 5
@@ -1621,7 +1632,7 @@ MISSION
 			activateOnceOnly = True
 			activatedUT = 0
 			isLogicNode = False
-			basicNodeSource = ScienceExperiment
+			basicNodeSource = CollectScience
 			basicNodeIconURL = science-experiment
 			nodeColor = #C3F948
 			missionEndOptions = Success
@@ -1640,20 +1651,20 @@ MISSION
 					title = 
 					TESTMODULE
 					{
-						name = TestScienceExperiment
+						name = TestCBCollectScience
 						title = Crew Report from @/site
-						parametersDisplayedInSAP = experimentID
-						parametersDisplayedInSAP = experimentSituation
-						parametersDisplayedInSAP = DeployorReceived
-						experimentID = crewReport
-						experimentSituation = SrfLanded
-						testsSuccessful = False
-						DeployorReceived = Received
-						BIOMEDATA
-						{
-							bodyName = Kerbin
-							biomeName = 
-						}
+						parametersDisplayedInSAP = experiment
+						parametersDisplayedInSAP = body
+						parametersDisplayedInSAP = biome
+						parametersDisplayedInSAP = situation
+						parametersDisplayedInSAP = location
+						parametersDisplayedInSAP = data
+						experiment = crewReport
+						body = Kerbin
+						biome = @/site
+						situation = SrfLanded
+						location = Any
+						data = RecoverOrTransmit
 					}
 				}
 			}
@@ -1661,93 +1672,18 @@ MISSION
 			{
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = experimentID
+					module = TestCBCollectScience
+					parameter = experiment
 				}
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = experimentSituation
+					module = TestCBCollectScience
+					parameter = body
 				}
 				MODULE_PARAMETER
 				{
-					module = TestScienceExperiment
-					parameter = DeployorReceived
-				}
-			}
-			DOCKEDNODEIDS
-			{
-				nodeID = 451215dd-131d-4d44-8721-4f0ff19a3821
-			}
-		}
-		NODE
-		{
-			title = Use Variables
-			id = 451215dd-131d-4d44-8721-4f0ff19a3821
-			description = Make a node use variables
-			category = Contract
-			showScreenMessage = False
-			msgTime = 5
-			editorPosition = 300,150
-			isStartNode = False
-			isEndNode = True
-			message = 
-			dockedIndex = 0
-			isObjective = False
-			isCatchAll = False
-			isEvent = False
-			activateOnceOnly = True
-			activatedUT = 0
-			isLogicNode = True
-			basicNodeSource = UseVariables
-			basicNodeIconURL = dialog-message
-			nodeColor = #7F7F7F
-			dockParentNodeID = ac85a130-cd5f-4a1b-8bbd-8f9e899c4ddf
-			missionEndOptions = Success
-			TESTGROUPS
-			{
-				TESTGROUP
-				{
-					title = 
-				}
-			}
-			ACTIONS
-			{
-				ACTIONMODULE
-				{
-					name = ActionUseVariables
-					title = Use Variables
-					parametersDisplayedInSAP = bodyVariable
-					parametersDisplayedInSAP = biomeVariable
-					parametersDisplayedInSAP = latitudeVariable
-					parametersDisplayedInSAP = longitudeVariable
-					restartOnSceneLoad = False
-					isRunning = False
-					bodyVariable = 
-					biomeVariable = @/site
-				}
-			}
-			NODEBODY_PARAMETERS
-			{
-				MODULE_PARAMETER
-				{
-					module = ActionUseVariables
-					parameter = bodyVariable
-				}
-				MODULE_PARAMETER
-				{
-					module = ActionUseVariables
-					parameter = biomeVariable
-				}
-				MODULE_PARAMETER
-				{
-					module = ActionUseVariables
-					parameter = latitudeVariable
-				}
-				MODULE_PARAMETER
-				{
-					module = ActionUseVariables
-					parameter = longitudeVariable
+					module = TestCBCollectScience
+					parameter = data
 				}
 			}
 		}
