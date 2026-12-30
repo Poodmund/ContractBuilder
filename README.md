@@ -2,7 +2,7 @@
 
 A KSP 1.12+ mod that adds a Contract Builder to the main menu: a node-based editor, built on the Making History Mission Builder's environment and tooling, for designing Contract Configurator contracts and exporting them straight into the game.
 
-Status: v1.0.0. The Contract Builder editor, the converter and the export are working in-game. Exported contracts need only Contract Configurator (and HarmonyKSP and ModuleManager as dependencies of Contract Configurator); the Contract Builder itself isn't needed to play them.
+Status: v1.0.1. The Contract Builder editor, the converter and the export are working in-game. Exported contracts need only Contract Configurator (and HarmonyKSP and ModuleManager as dependencies of Contract Configurator); the Contract Builder itself isn't needed to play them.
 
 ## Requirements
 

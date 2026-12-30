@@ -15,7 +15,7 @@
     <LangVersion>7.3</LangVersion>
     <AssemblyName>ContractBuilder</AssemblyName>
     <RootNamespace>ContractBuilder</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>1.0.1</Version>
     <KSPManaged>$(KSPDir)\KSP_x64_Data\Managed</KSPManaged>
     <GameDataTarget>$(KSPDir)\GameData\ContractBuilder\Plugins</GameDataTarget>
   </PropertyGroup>

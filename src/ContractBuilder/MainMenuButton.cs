@@ -17,12 +17,31 @@ namespace ContractBuilder
         private const string ButtonName = "ContractBuilderBtn";
         private const string Label = "Contract Builder";
 
+        private TextProButton3D addedButton;
+
         private void Start()
         {
             // Back on the main menu: whatever we open next starts in stock mode unless our button is used.
             ContractBuilderMode.Active = false;
             ContractBuilderEnvironment.RestoreWording();
+            GameEvents.onInputLocksModified.Add(OnInputLocksModified);
             StartCoroutine(AddButtonWhenReady());
+        }
+
+        private void OnDestroy()
+        {
+            GameEvents.onInputLocksModified.Remove(OnInputLocksModified);
+        }
+
+        /// <summary>
+        /// While a main menu window is open (Start New, Load Game, Quit...), the menu greys out and disables a fixed
+        /// list of its own buttons (MainMenu.lockEverything), which ours isn't in. So follow the same locks here.
+        /// </summary>
+        private void OnInputLocksModified(GameEvents.FromToAction<ControlTypes, ControlTypes> locks)
+        {
+            if (addedButton == null) return;
+            if (InputLockManager.IsLocking(ControlTypes.MAIN_MENU, locks)) addedButton.Lock();
+            if (InputLockManager.IsUnlocking(ControlTypes.MAIN_MENU, locks)) addedButton.Unlock();
         }
 
         private IEnumerator AddButtonWhenReady()
@@ -112,6 +131,10 @@ namespace ContractBuilder
             }
 
             RegisterWithMenu(menu, source, button);
+
+            // The menu may already be locked (a window is open, or the game isn't in focus)
+            addedButton = button;
+            if (InputLockManager.IsLocked(ControlTypes.MAIN_MENU)) button.Lock();
 
             ContractBuilderMode.Log("Added main menu button at " + go.transform.localPosition);
         }

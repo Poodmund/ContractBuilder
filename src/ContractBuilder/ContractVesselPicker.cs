@@ -121,6 +121,49 @@ namespace ContractBuilder
     }
 
     /// <summary>
+    /// A node picker (MEGUI_NodeSelect) on one of the Contract Builder's own nodes with nothing picked says "None", as its
+    /// node body does. The stock picker says "Node Missing" for an empty picker too, which reads as if a picked node had
+    /// been deleted (e.g. Visit Waypoint using a typed waypoint number, as imported contracts often do).
+    /// </summary>
+    [HarmonyPatch(typeof(MEGUIParameterNodeDropdownList), "RefreshNodeList")]
+    internal static class NodePickerNonePatch
+    {
+        private static readonly MethodInfo HostGetter = AccessTools.PropertyGetter(typeof(MEGUIParameter), "FieldHost");
+
+        private static void Postfix(MEGUIParameterNodeDropdownList __instance, BaseAPField ___field)
+        {
+            ShowNone(__instance, ___field);
+        }
+
+        internal static void ShowNone(MEGUIParameterNodeDropdownList picker, BaseAPField field)
+        {
+            if (!ContractBuilderMode.Active || picker == null || field == null || picker.dropdownList == null) return;
+            try
+            {
+                object host = HostGetter != null ? HostGetter.Invoke(picker, null) : null;
+                if (host == null || host.GetType().Namespace != typeof(NodeLabels).Namespace + ".Nodes") return;
+                var value = field.GetValue() as Guid?;
+                if (!value.HasValue || value.Value != Guid.Empty) return;
+                if (picker.dropdownList.captionText != null) picker.dropdownList.captionText.text = NodeLabels.Title(Guid.Empty);
+            }
+            catch (Exception e)
+            {
+                ContractBuilderMode.LogWarning("Couldn't label an empty node picker: " + e.Message);
+            }
+        }
+    }
+
+    /// <summary>The same when the picker refreshes after a change elsewhere in the settings pane.</summary>
+    [HarmonyPatch(typeof(MEGUIParameterNodeDropdownList), "RefreshUI")]
+    internal static class NodePickerNoneRefreshPatch
+    {
+        private static void Postfix(MEGUIParameterNodeDropdownList __instance, BaseAPField ___field)
+        {
+            NodePickerNonePatch.ShowNone(__instance, ___field);
+        }
+    }
+
+    /// <summary>
     /// Adds the project's Contract Vessels to every vessel picker (stock nodes and the Contract Builder's own),
     /// after the vessels the contract spawns.
     /// </summary>

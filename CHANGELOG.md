@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+### Fixes
+
+- The Contract Builder button on the main menu is now greyed out and can't be clicked while a main menu window (e.g. Start New or Load Game) is open, like the other buttons.
+
 ## 1.0.0
 
 ### New Features
@@ -118,6 +124,7 @@
 - Import: the `targetBody = @/targetBody` that Contract Configurator adds to every parameter, requirement and behaviour of a loaded contract no longer stops them becoming nodes.
 - Import: when a dialog box waits for the last objective on the path, the path ends on a Done node, so the box still shows when that objective is completed (not only when the whole contract is).
 - Import: whole numbers of type long (e.g. Constellations' rounded apoapsis) keep their type instead of becoming Number variables, which showed decimals in texts.
+- Node pickers on the Contract Builder's own nodes say "None" when nothing is picked, instead of the stock "Node Missing" (e.g. an imported Visit Waypoint that uses a typed waypoint number).
 - Number fields saved in a project keep their value exactly (Has Antenna's 2.5E+10 had become 24999999488, and 0.1 became 0.100000001490116); a project needs saving again for it to apply.
 - Texts that are one expression, such as `title = @kerbal.First()`, are no longer put in quotes on export.
 - The example templates had setup, requirement and docked nodes (Contract Settings, Contract Variable...) marked as End nodes, which blocked exporting them. Collect Science reads a biome, body or experiment saved as "Any" as Any.
